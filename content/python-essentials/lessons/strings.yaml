@@ -1,0 +1,241 @@
+id: strings
+title: f-strings, string handling and regex
+summary: Build prompts, clean model output, and pull out patterns with regular expressions.
+minutes: 30
+idea: |-
+  <p>Prompts are strings. Model output is strings. So string skills are a daily need.</p>
+  <ul>
+  <li><strong>f-strings</strong>: <code>f"Hello {name}"</code> puts values inside text. Add formatting after a colon: <code>{score:.2f}</code> gives 2 decimals, <code>{n:,}</code> adds commas, <code>{x!r}</code> shows the repr with quotes.</li>
+  <li><strong>Common methods</strong>: <code>strip</code>, <code>split</code>, <code>join</code>, <code>replace</code>, <code>lower</code>, <code>startswith</code>, <code>removeprefix</code>.</li>
+  <li><strong>Regex</strong> (the <code>re</code> module) finds patterns, like "any number", "an email" or "text between curly braces".</li>
+  </ul>
+  <p>Strings are <strong>immutable</strong>. Methods like <code>upper()</code> return a new string. The original stays the same.</p>
+analogy: 'An f-string is a form letter with blanks: "Dear {name}". Regex is a search with wildcards, like asking "find every price that looks like $ followed by digits".'
+keyPoints:
+  - 'Always write regex patterns as raw strings: <code>r"\d+"</code>.'
+  - To build a long string from many parts, use <code>"".join(parts)</code>, not <code>+=</code> in a loop.
+  - Use <code>re.compile</code> when the same pattern is used many times.
+viz:
+  - name: How an f-string is built
+    code: |-
+      name, score, n = "doc1", 0.91234, 12500
+      print(f"{name}: {score:.2f} ({n:,} tokens)")
+      print(f"{name!r:>8}|")
+    steps:
+      - line: 1
+        say: Three values are ready.
+        do:
+          - [var, a, 40, 40, name]
+          - [box, av, 130, 40, '"doc1"']
+          - [var, b, 260, 40, score]
+          - [box, bv, 350, 40, "0.91234"]
+          - [var, c, 470, 40, n]
+          - [box, cv, 520, 40, "12500"]
+      - line: 2
+        say: The f-string has literal text and <b>placeholders</b> in curly braces.
+        do:
+          - [box, p1, 40, 150, "{name}"]
+          - [box, t1, 125, 150, ": "]
+          - [box, p2, 185, 150, "{score:.2f}"]
+          - [box, t2, 310, 150, " ("]
+          - [box, p3, 365, 150, "{n:,}"]
+          - [box, t3, 445, 150, " tokens)"]
+      - line: 2
+        say: "Each placeholder is evaluated and formatted: <code>.2f</code> rounds to 2 decimals, <code>,</code> adds thousand separators."
+        do:
+          - [set, p1, {label: doc1}]
+          - [set, p2, {label: "0.91"}]
+          - [set, p3, {label: "12,500"}]
+          - [cls, p1 p2 p3, ok]
+          - [link, av, p1]
+          - [link, bv, p2]
+          - [link, cv, p3]
+      - line: 2
+        say: The pieces join into one new string.
+        out: "doc1: 0.91 (12,500 tokens)"
+        do:
+          - [box, res, 40, 260, '"doc1: 0.91 (12,500 tokens)"']
+          - [cls, res, hl]
+      - line: 3
+        say: <code>!r</code> uses the repr (with quotes). <code>>8</code> right-aligns in 8 characters. Useful for tidy logs.
+        out: "  'doc1'|"
+  - name: "Regex: find prices"
+    code: |-
+      import re
+      text = "Plan A costs $19.99, plan B costs $5"
+      prices = re.findall(r"\$(\d+(?:\.\d+)?)", text)
+      print(prices)
+    steps:
+      - line: 2
+        say: We want every price in this text.
+        do:
+          - [box, w0, 30, 60, Plan]
+          - [box, w1, 96, 60, A]
+          - [box, w2, 150, 60, costs]
+          - [box, w3, 226, 60, "$19.99,"]
+          - [box, w4, 322, 60, plan]
+          - [box, w5, 390, 60, B]
+          - [box, w6, 444, 60, costs]
+          - [box, w7, 520, 60, $5]
+      - line: 3
+        say: "The pattern, piece by piece: <code>\\$</code> a dollar sign, <code>\\d+</code> one or more digits, <code>(?:\\.\\d+)?</code> an optional dot and digits. The outer brackets <b>capture</b> the number."
+        do:
+          - [box, r1, 40, 170, \$]
+          - [box, r2, 110, 170, (\d+]
+          - [box, r3, 200, 170, (?:\.\d+)?]
+          - [box, r4, 330, 170, )]
+          - [note, n1, 40, 230, dollar   digits   optional decimals   end of capture]
+      - line: 3
+        say: "The regex engine scans left to right. First match: <code>$19.99</code>. Only the captured part is kept."
+        do:
+          - [cls, w3, ok]
+          - [chip, m1, 40, 300, '"19.99"']
+      - line: 3
+        say: It keeps scanning and finds <code>$5</code>. The decimals were optional, so it still matches.
+        do:
+          - [cls, w7, ok]
+          - [chip, m2, 120, 300, '"5"']
+      - line: 4
+        say: <code>findall</code> returns a list of all captured groups.
+        out: "['19.99', '5']"
+behind:
+  text: |-
+    <p>Strings cannot change. When you write <code>s += "x"</code>, Python builds a <strong>brand new string</strong> and points <code>s</code> at it. The old one is thrown away. In a loop of 10,000 pieces this copies the text again and again, which gets slow.</p>
+    <p><code>"".join(parts)</code> measures the total length once, allocates once, and copies each part once. That is why it is the standard way to build long prompts from many chunks.</p>
+    <p>Regex patterns are compiled into a small state machine. <code>re.compile</code> does that once and lets you reuse it. Python also caches recently used patterns for you.</p>
+  viz:
+    - name: Why join beats +=
+      code: |-
+        s = ""
+        for part in ["a", "b", "c"]:
+            s += part
+
+        s = "".join(["a", "b", "c"])
+      steps:
+        - line: 1
+          say: <code>s</code> starts as an empty string.
+          do:
+            - [var, s, 40, 60, s]
+            - [box, v0, 140, 60, '""']
+            - [link, s, v0]
+        - line: 3
+          say: Adding "a" creates a new string. The old one is discarded.
+          do:
+            - [box, v1, 240, 60, '"a"']
+            - [unlink, s, v0]
+            - [link, s, v1]
+            - [cls, v0, dim]
+        - line: 3
+          say: Again a new string, copying everything so far.
+          do:
+            - [box, v2, 340, 60, '"ab"']
+            - [unlink, s, v1]
+            - [link, s, v2]
+            - [cls, v1, dim]
+        - line: 3
+          say: And again. With N parts, this copies about N²/2 characters.
+          do:
+            - [box, v3, 450, 60, '"abc"']
+            - [unlink, s, v2]
+            - [link, s, v3]
+            - [cls, v2, dim]
+            - [note, n, 140, 120, 3 temporary strings created]
+        - line: 5
+          say: <code>join</code> computes the total size, allocates once, and copies each part once.
+          do:
+            - [box, j, 140, 250, '"abc"  (one allocation)']
+            - [cls, j, ok]
+examples:
+  - title: Building a prompt
+    code: |-
+      from textwrap import dedent
+
+      def build_prompt(question: str, docs: list[str]) -> str:
+          context = "\n\n".join(f"[{i}] {d}" for i, d in enumerate(docs, 1))
+          return dedent(f"""
+              Answer using only the context. Cite sources like [1].
+
+              Context:
+              {context}
+
+              Question: {question}
+          """).strip()
+
+      print(build_prompt("What is RAG?", ["RAG adds retrieved text to a prompt."]))
+    out: |-
+      Answer using only the context. Cite sources like [1].
+
+      Context:
+      [1] RAG adds retrieved text to a prompt.
+
+      Question: What is RAG?
+  - title: Pull JSON out of a chatty reply
+    text: Models sometimes wrap JSON in extra words. A regex can find the object. (Structured outputs are better, but this is a common fallback.)
+    code: |-
+      import json, re
+
+      reply = 'Sure! Here it is: {"name": "Ava", "age": 31} Hope that helps.'
+      match = re.search(r"\{.*\}", reply, re.DOTALL)
+      data = json.loads(match.group()) if match else None
+      print(data)
+    out: "{'name': 'Ava', 'age': 31}"
+  - title: Cleaning text before embedding
+    code: |-
+      import re
+
+      WS = re.compile(r"\s+")
+      URL = re.compile(r"https?://\S+")
+
+      def clean(text: str) -> str:
+          text = URL.sub("[link]", text)
+          text = WS.sub(" ", text)
+          return text.strip()
+
+      print(clean("Read   this:\n https://example.com/a?b=1   now"))
+    out: "Read this: [link] now"
+useCases:
+  - title: Prompt templates
+    text: f-strings and <code>join</code> assemble system prompts, context blocks and few-shot examples.
+  - title: Output parsing
+    text: Regex extracts citations like <code>[3]</code>, code blocks or JSON from model replies.
+  - title: PII masking
+    text: Patterns for emails and phone numbers hide personal data before text is sent to a model or logged.
+  - title: Text cleanup
+    text: Normalize spaces and remove boilerplate before chunking and embedding documents.
+pitfalls:
+  - bad: <code>re.findall("\d+", s)</code> without the <code>r</code> prefix. Backslashes may be read as escapes.
+    good: <code>re.findall(r"\d+", s)</code>
+  - bad: Putting user input straight into an f-string prompt without limits.
+    good: Trim length, and clearly separate user text, for example inside tags, to reduce prompt injection risk.
+exercises:
+  - title: Format a report line
+    level: Beginner
+    q: 'Given <code>model="small"</code>, <code>cost=0.004567</code> and <code>calls=15230</code>, print <code>small: $0.0046 for 15,230 calls</code>.'
+    hint: Use <code>:.4f</code> and <code>:,</code>.
+    solution: |-
+      model, cost, calls = "small", 0.004567, 15230
+      print(f"{model}: ${cost:.4f} for {calls:,} calls")
+    out: "small: $0.0046 for 15,230 calls"
+  - title: Find citations
+    level: Intermediate
+    q: Extract all citation numbers from <code>"See [1] and [12], also [3]."</code> as a list of ints.
+    hint: Pattern <code>r"\[(\d+)\]"</code>, then convert with <code>int</code>.
+    solution: |-
+      import re
+      text = "See [1] and [12], also [3]."
+      print([int(n) for n in re.findall(r"\[(\d+)\]", text)])
+    out: "[1, 12, 3]"
+  - title: Mask emails
+    level: Advanced
+    q: Write <code>mask_emails(text)</code> that replaces each email with its first letter plus <code>***@domain</code>. So <code>ava.lee@mail.com</code> becomes <code>a***@mail.com</code>.
+    hint: "Use groups and a replacement function: <code>re.sub(pattern, func, text)</code>."
+    solution: |-
+      import re
+
+      EMAIL = re.compile(r"\b([\w.+-])[\w.+-]*@([\w-]+\.[\w.-]+)\b")
+
+      def mask_emails(text):
+          return EMAIL.sub(lambda m: f"{m.group(1)}***@{m.group(2)}", text)
+
+      print(mask_emails("Contact ava.lee@mail.com or bo@corp.io"))
+    out: Contact a***@mail.com or b***@corp.io

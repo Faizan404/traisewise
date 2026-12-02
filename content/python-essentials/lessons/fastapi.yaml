@@ -1,0 +1,295 @@
+id: fastapi
+title: FastAPI
+summary: Serve your AI features as a fast, typed web API, with streaming, background work and middleware.
+minutes: 45
+idea: |-
+  <p><strong>FastAPI</strong> is the most popular way to put an AI feature behind an HTTP API. You write normal Python functions with type hints, and FastAPI handles the web parts.</p>
+  <ul>
+  <li><strong>Routes</strong>: <code>@app.post("/chat")</code> connects a URL and HTTP method to a function.</li>
+  <li><strong>Request and response models</strong>: Pydantic models validate the incoming JSON and shape the outgoing JSON. Bad requests get a clear 422 error automatically.</li>
+  <li><strong>Dependency injection</strong>: <code>Depends(get_client)</code> asks FastAPI to create or fetch something (a DB session, an API client, the current user) and pass it in.</li>
+  <li><strong>Streaming</strong>: <code>StreamingResponse</code> sends tokens to the browser as they are generated, often as Server-Sent Events (SSE).</li>
+  <li><strong>Background tasks</strong>: run work after the response is sent, like logging or saving analytics.</li>
+  <li><strong>Middleware</strong>: code that runs around every request: timing, request IDs, auth checks, CORS.</li>
+  </ul>
+  <p>You also get interactive API docs at <code>/docs</code> for free, built from your type hints.</p>
+analogy: FastAPI is a restaurant front desk. Middleware is the door greeter who sees everyone. Routing sends each guest to the right table. Dependencies are the waiters who bring what the table needs. Pydantic checks the order is valid before it reaches the kitchen.
+keyPoints:
+  - "Use <code>async def</code> endpoints with async clients. Use plain <code>def</code> for blocking code: FastAPI runs it in a thread pool."
+  - Create expensive clients once at startup (lifespan), not on every request.
+  - "Run it with an ASGI server: <code>uvicorn app:app</code> or <code>fastapi run</code>."
+viz:
+  - name: Life of a request
+    code: |-
+      class ChatIn(BaseModel):
+          message: str = Field(min_length=1)
+
+      class ChatOut(BaseModel):
+          reply: str
+
+      @app.post("/chat", response_model=ChatOut)
+      async def chat(body: ChatIn, llm=Depends(get_llm)):
+          reply = await llm.complete(body.message)
+          return ChatOut(reply=reply)
+    steps:
+      - line: 7
+        say: A client sends <code>POST /chat</code> with a JSON body.
+        do:
+          - [chip, req, 30, 40, 'POST /chat {"message": "Hi"}']
+          - [box, mw, 40, 110, middleware, 120]
+          - [box, rt, 190, 110, router, 100]
+          - [box, val, 320, 110, "validate\nChatIn", 110]
+          - [box, dep, 460, 110, "Depends\nget_llm", 110]
+          - [link, mw, rt]
+          - [link, rt, val]
+          - [link, val, dep]
+      - line: 7
+        say: Middleware runs first (for example, start a timer and add a request ID). Then the router matches the path and method to <code>chat</code>.
+        hl: mw rt
+        do:
+          - [move, req, 30, 190]
+      - line: [1, 2]
+        say: FastAPI parses the JSON and validates it with <code>ChatIn</code>. An empty message would stop here with a <b>422</b> error.
+        hl: val
+        do:
+          - [cls, val, ok]
+      - line: 8
+        say: <code>Depends(get_llm)</code> runs the dependency and passes its result in as <code>llm</code>.
+        hl: dep
+        do:
+          - [cls, dep, ok]
+          - [box, h, 330, 240, "chat(body, llm)", 160]
+          - [link, dep, h]
+      - line: 9
+        say: Your handler awaits the model. The event loop serves other requests meanwhile.
+        hl: h
+        do:
+          - [chip, w, 505, 246, awaiting LLM...]
+      - line: 10
+        say: The return value is checked against <code>ChatOut</code> and turned into JSON. Middleware sees the response on the way out.
+        do:
+          - [set, w, {label: '"Hello!"'}]
+          - [cls, w, ok]
+          - [chip, res, 30, 330, '200 OK {"reply": "Hello!"}']
+          - [cls, res, ok]
+          - [link, h, res]
+  - name: Streaming tokens (SSE)
+    code: |-
+      async def token_events(prompt):
+          async for tok in llm.stream(prompt):
+              yield f"data: {json.dumps(tok)}\n\n"
+          yield "data: [DONE]\n\n"
+
+      @app.post("/chat/stream")
+      async def stream(body: ChatIn):
+          return StreamingResponse(token_events(body.message),
+                                   media_type="text/event-stream")
+    steps:
+      - line: [6, 9]
+        say: The endpoint returns a <code>StreamingResponse</code> wrapping an async generator. Headers are sent right away.
+        do:
+          - [box, srv, 40, 60, FastAPI, 120]
+          - [box, br, 500, 60, browser, 120]
+          - [link, srv, br, "HTTP 200, text/event-stream"]
+      - line: [2, 3]
+        say: "Each token from the model becomes one SSE event: <code>data: ...</code> followed by a blank line."
+        do:
+          - [chip, e1, 200, 150, 'data: "Hel"']
+      - line: 3
+        say: The browser gets each event as soon as it is sent, and appends it to the chat.
+        do:
+          - [move, e1, 500, 150]
+          - [chip, e2, 200, 200, 'data: "lo"']
+          - [box, ui, 440, 260, Hel, 190]
+      - line: 3
+        say: More tokens flow over the <b>same open connection</b>.
+        do:
+          - [move, e2, 500, 200]
+          - [set, ui, {label: Hello}]
+          - [chip, e3, 200, 250, 'data: " there"']
+      - line: 4
+        say: A final marker tells the client the stream is complete.
+        do:
+          - [del, e1 e2]
+          - [move, e3, 500, 150]
+          - [chip, e4, 500, 200, "data: [DONE]"]
+          - [cls, e4, ok]
+          - [set, ui, {label: Hello there}]
+          - [cls, ui, ok]
+behind:
+  text: |-
+    <p>FastAPI is built on <strong>Starlette</strong> (the web toolkit) and <strong>Pydantic</strong> (validation). It speaks <strong>ASGI</strong>, a standard interface between async Python apps and web servers. <strong>Uvicorn</strong> is the server: it accepts network connections, runs the event loop, and calls your app.</p>
+    <p>When FastAPI starts, it inspects every route function's signature: which arguments come from the path, the query string, the body, or <code>Depends</code>. It builds the validation and the OpenAPI docs from that once.</p>
+    <p>An <code>async def</code> endpoint runs directly on the event loop, so it must never block. A plain <code>def</code> endpoint is sent to a thread pool, so blocking code there is fine.</p>
+  viz:
+    - name: async def vs def endpoints
+      code: |-
+        @app.get("/a")
+        async def a():
+            return await httpx_client.get(URL)   # non-blocking
+
+        @app.get("/b")
+        def b():
+            return requests.get(URL).json()      # blocking
+      steps:
+        - line: 1
+          say: Uvicorn runs one event loop per worker process.
+          do:
+            - [box, uv, 40, 50, uvicorn worker, 160]
+            - [box, loop, 40, 150, event loop, 160]
+            - [frame, TP, 380, 120, 270, 160, thread pool]
+            - [link, uv, loop]
+        - line: [2, 3]
+          say: <code>async def</code> runs on the loop. Its <code>await</code> frees the loop for other requests.
+          do:
+            - [chip, ra, 40, 240, GET /a on the loop]
+            - [cls, ra, ok]
+            - [link, loop, ra]
+        - line: [6, 7]
+          say: Plain <code>def</code> is sent to a worker thread, so its blocking call does not freeze the loop.
+          do:
+            - [chip, rb, 400, 170, GET /b in a thread]
+            - [cls, rb, warn]
+            - [link, loop, rb]
+        - line: 3
+          say: "The danger: a <b>blocking</b> call inside <code>async def</code> would stop every request on this worker."
+          do:
+            - [note, n, 40, 320, never call requests.get or time.sleep inside async def]
+            - [cls, n, err]
+examples:
+  - title: A small but real AI service
+    file: app.py
+    code: |-
+      from contextlib import asynccontextmanager
+      import time, uuid
+      from fastapi import BackgroundTasks, Depends, FastAPI, Request
+      from fastapi.responses import StreamingResponse
+      from pydantic import BaseModel, Field
+      from anthropic import AsyncAnthropic
+
+      @asynccontextmanager
+      async def lifespan(app: FastAPI):
+          app.state.llm = AsyncAnthropic()      # created once at startup
+          yield
+          await app.state.llm.close()           # cleaned up at shutdown
+
+      app = FastAPI(lifespan=lifespan)
+
+      def get_llm(request: Request) -> AsyncAnthropic:
+          return request.app.state.llm
+
+      @app.middleware("http")
+      async def timing(request: Request, call_next):
+          start = time.perf_counter()
+          request.state.request_id = str(uuid.uuid4())
+          response = await call_next(request)
+          response.headers["X-Request-ID"] = request.state.request_id
+          response.headers["X-Process-Time-ms"] = f"{(time.perf_counter() - start) * 1000:.0f}"
+          return response
+
+      class ChatIn(BaseModel):
+          message: str = Field(min_length=1, max_length=4000)
+
+      class ChatOut(BaseModel):
+          reply: str
+
+      def log_usage(message: str, reply: str):
+          print(f"logged {len(message)} -> {len(reply)} chars")
+
+      @app.post("/chat", response_model=ChatOut)
+      async def chat(body: ChatIn, tasks: BackgroundTasks, llm: AsyncAnthropic = Depends(get_llm)):
+          msg = await llm.messages.create(
+              model="claude-haiku-5-5", max_tokens=500,
+              messages=[{"role": "user", "content": body.message}],
+          )
+          reply = msg.content[0].text
+          tasks.add_task(log_usage, body.message, reply)   # runs after the response
+          return ChatOut(reply=reply)
+
+      @app.post("/chat/stream")
+      async def chat_stream(body: ChatIn, llm: AsyncAnthropic = Depends(get_llm)):
+          async def events():
+              async with llm.messages.stream(
+                  model="claude-haiku-5-5", max_tokens=500,
+                  messages=[{"role": "user", "content": body.message}],
+              ) as stream:
+                  async for text in stream.text_stream:
+                      yield f"data: {text}\n\n"
+              yield "data: [DONE]\n\n"
+          return StreamingResponse(events(), media_type="text/event-stream")
+  - title: Run it
+    lang: bash
+    file: terminal
+    code: |-
+      uv add fastapi uvicorn anthropic
+      uv run uvicorn app:app --reload
+      # open http://127.0.0.1:8000/docs for interactive docs
+useCases:
+  - title: Chat backends
+    text: A <code>/chat/stream</code> endpoint that streams model tokens to a web or mobile app.
+  - title: RAG APIs
+    text: An endpoint that retrieves documents, builds a prompt and returns an answer with sources.
+  - title: Agent services
+    text: Long agent runs started by an endpoint, with progress streamed or polled.
+  - title: Internal tools
+    text: Wrap a model as a typed API that other teams can call, with docs at <code>/docs</code>.
+pitfalls:
+  - bad: Creating a new SDK client inside each request.
+    good: Create it once in <code>lifespan</code> and share it through a dependency.
+  - bad: Using background tasks for long or critical jobs (they die with the process).
+    good: Use a task queue (Celery, RQ, Arq) for heavy or must-not-lose work.
+exercises:
+  - title: Hello endpoint
+    level: Beginner
+    q: 'Create a FastAPI app with <code>GET /health</code> returning <code>{"status": "ok"}</code>, and <code>GET /echo/{text}</code> returning the text reversed.'
+    hint: Path parameters are function arguments with the same name.
+    solution: |-
+      from fastapi import FastAPI
+
+      app = FastAPI()
+
+      @app.get("/health")
+      async def health():
+          return {"status": "ok"}
+
+      @app.get("/echo/{text}")
+      async def echo(text: str):
+          return {"reversed": text[::-1]}
+  - title: API key dependency
+    level: Intermediate
+    q: Write a dependency that reads the <code>X-API-Key</code> header and raises a 401 error if it does not match a value from settings. Protect <code>/chat</code> with it.
+    hint: Use <code>Header()</code> and <code>HTTPException(status_code=401)</code>.
+    solution: |-
+      import os
+      from fastapi import Depends, FastAPI, Header, HTTPException
+
+      app = FastAPI()
+
+      def require_key(x_api_key: str = Header(...)):
+          if x_api_key != os.environ.get("SERVICE_KEY"):
+              raise HTTPException(status_code=401, detail="invalid API key")
+
+      @app.post("/chat", dependencies=[Depends(require_key)])
+      async def chat():
+          return {"reply": "authorized"}
+  - title: Stream with a fake model
+    level: Advanced
+    q: Build <code>GET /stream?prompt=...</code> that streams each word of a fake reply as SSE, with a 0.1 s delay, and ends with <code>[DONE]</code>. Test it with <code>curl -N</code>.
+    hint: An async generator plus <code>StreamingResponse(media_type="text/event-stream")</code>.
+    solution: |-
+      import asyncio
+      from fastapi import FastAPI
+      from fastapi.responses import StreamingResponse
+
+      app = FastAPI()
+
+      @app.get("/stream")
+      async def stream(prompt: str):
+          async def events():
+              for word in f"You said: {prompt}".split():
+                  await asyncio.sleep(0.1)
+                  yield f"data: {word}\n\n"
+              yield "data: [DONE]\n\n"
+          return StreamingResponse(events(), media_type="text/event-stream")
+
+      # curl -N "http://127.0.0.1:8000/stream?prompt=hello"

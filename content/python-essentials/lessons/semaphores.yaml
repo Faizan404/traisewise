@@ -1,0 +1,262 @@
+id: semaphores
+title: Semaphores and timeouts
+summary: Limit how many API calls run at once, and stop calls that take too long.
+minutes: 25
+idea: |-
+  <p><code>gather</code> with 1,000 tasks would fire 1,000 requests at once. The API would rate-limit you (HTTP 429), or your machine would run out of connections. You need <strong>control</strong>.</p>
+  <ul>
+  <li>An <code>asyncio.Semaphore(5)</code> is a counter with 5 permits. A task must take a permit (<code>async with sem:</code>) before it runs. When it finishes, it gives the permit back. At most 5 tasks run the protected code at once. The others wait in line.</li>
+  <li><code>asyncio.timeout(10)</code> (Python 3.11+) or <code>asyncio.wait_for(coro, 10)</code> cancels a call that takes longer than 10 seconds and raises <code>TimeoutError</code>.</li>
+  </ul>
+  <p>Together they make concurrent AI code safe: fast, but polite to the APIs you depend on, and never stuck forever.</p>
+analogy: "A semaphore is a parking lot with 5 spaces. Cars (tasks) enter while there is space. When it is full, new cars wait at the gate until someone leaves. A timeout is a parking meter: stay too long and you are towed."
+keyPoints:
+  - Create the semaphore once and share it between all tasks.
+  - Always use <code>async with sem:</code>. It releases the permit even if an error happens.
+  - Set timeouts on every network call. Model APIs sometimes hang.
+viz:
+  - name: Semaphore(2) with 5 requests
+    code: |-
+      sem = asyncio.Semaphore(2)
+
+      async def call(i):
+          async with sem:
+              return await llm(i)
+
+      await asyncio.gather(*(call(i) for i in range(5)))
+    steps:
+      - line: 1
+        say: The semaphore starts with <b>2 permits</b>.
+        do:
+          - [frame, S, 250, 30, 220, 120, running (max 2)]
+          - [box, cnt, 270, 170, "permits left: 2", 180]
+          - [frame, Q, 30, 230, 620, 80, waiting in line]
+          - [frame, D, 500, 30, 150, 205, done]
+      - line: 7
+        say: Five tasks start and try to enter.
+        do:
+          - [chip, c0, 50, 260, call 0]
+          - [chip, c1, 130, 260, call 1]
+          - [chip, c2, 210, 260, call 2]
+          - [chip, c3, 290, 260, call 3]
+          - [chip, c4, 370, 260, call 4]
+      - line: 4
+        say: Calls 0 and 1 take the two permits. The rest must wait.
+        do:
+          - [move, c0, 270, 75]
+          - [move, c1, 360, 75]
+          - [set, cnt, {label: "permits left: 0"}]
+          - [cls, cnt, warn]
+      - line: 5
+        say: Call 0 finishes and releases its permit. Call 2 takes it right away.
+        do:
+          - [move, c0, 520, 60]
+          - [cls, c0, ok]
+          - [move, c2, 270, 75]
+      - line: 5
+        say: Call 1 finishes, call 3 enters. Never more than 2 at once.
+        do:
+          - [move, c1, 520, 95]
+          - [cls, c1, ok]
+          - [move, c3, 360, 75]
+      - line: 5
+        say: This continues until the line is empty. The API never sees more than 2 requests at a time.
+        do:
+          - [move, c2, 520, 130]
+          - [cls, c2, ok]
+          - [move, c4, 270, 75]
+          - [move, c3, 520, 165]
+          - [cls, c3, ok]
+      - line: 7
+        say: All done. <code>gather</code> returns all 5 results in order.
+        do:
+          - [move, c4, 520, 200]
+          - [cls, c4, ok]
+          - [set, cnt, {label: "permits left: 2"}]
+          - [cls, cnt, ok]
+  - name: Timeouts
+    code: |-
+      async def ask(prompt):
+          try:
+              async with asyncio.timeout(2):
+                  return await llm(prompt)
+          except TimeoutError:
+              return "fallback answer"
+    steps:
+      - line: 3
+        say: We give the call a 2 second budget.
+        do:
+          - [note, ax, 30, 20, time →]
+          - [note, tk0, 102, 20, 0s]
+          - [note, tk1, 272, 20, 1s]
+          - [note, tk2, 442, 20, 2s]
+          - [note, tk3, 612, 20, 3s]
+          - [frame, lim, 449, 40, 2, 220, ""]
+          - [note, ln, 422, 268, deadline]
+          - [note, r0, 30, 110, llm()]
+      - line: 4
+        say: The model is slow today. The call keeps waiting...
+        do:
+          - [box, b, 110, 100, waiting..., 334]
+      - line: 3
+        say: At 2 seconds the timeout <b>cancels</b> the task. Inside, <code>CancelledError</code> is raised at the <code>await</code>.
+        do:
+          - [set, b, {label: cancelled}]
+          - [cls, b, err]
+      - line: [5, 6]
+        say: The timeout turns it into <code>TimeoutError</code>, which we catch and return a fallback. The user is not left waiting forever.
+        do:
+          - [box, fb, 450, 180, fallback answer]
+          - [cls, fb, ok]
+behind:
+  text: |-
+    <p>A semaphore is a counter plus a queue of waiting tasks. <code>acquire()</code> lowers the counter by 1 if it is above 0. If it is 0, the task is put in the queue and paused. <code>release()</code> raises the counter and wakes the first waiting task.</p>
+    <p>A timeout schedules a timer on the event loop. If the timer fires first, the loop <strong>cancels</strong> the task: it raises <code>CancelledError</code> inside the task at its current <code>await</code>. Your <code>finally</code> blocks and <code>async with</code> exits still run, so connections are cleaned up.</p>
+    <p>Important: catch <code>CancelledError</code> only to clean up, then re-raise it. Swallowing it breaks timeouts and shutdown.</p>
+  viz:
+    - name: Counter and waiters
+      code: |-
+        sem = asyncio.Semaphore(1)
+        await sem.acquire()   # task A
+        await sem.acquire()   # task B waits
+        sem.release()         # A done
+      steps:
+        - line: 1
+          say: Counter = 1, no one waiting.
+          do:
+            - [box, c, 40, 60, counter = 1, 160]
+            - [frame, W, 260, 30, 380, 100, waiters]
+        - line: 2
+          say: Task A acquires. Counter drops to 0.
+          do:
+            - [set, c, {label: counter = 0}]
+            - [chip, A, 40, 160, A running]
+            - [cls, A, ok]
+        - line: 3
+          say: Task B tries. Counter is 0, so B is paused and queued.
+          do:
+            - [chip, B, 280, 75, B (paused)]
+            - [cls, B, warn]
+        - line: 4
+          say: A releases. Instead of raising the counter, the semaphore wakes B, which now holds the permit.
+          do:
+            - [del, A]
+            - [move, B, 40, 160]
+            - [set, B, {label: B running}]
+            - [cls, B, ok]
+examples:
+  - title: Bounded concurrency with timeouts and retries
+    code: |-
+      import asyncio, random
+
+      MAX_CONCURRENT = 8
+      sem = asyncio.Semaphore(MAX_CONCURRENT)
+
+      async def call_model(prompt: str) -> str:
+          await asyncio.sleep(random.uniform(0.2, 1.5))   # stand-in for an API call
+          return prompt.upper()
+
+      async def safe_call(prompt: str, attempts: int = 3) -> str | None:
+          for attempt in range(attempts):
+              try:
+                  async with sem:                          # at most 8 at once
+                      async with asyncio.timeout(1.0):     # each try max 1 s
+                          return await call_model(prompt)
+              except TimeoutError:
+                  await asyncio.sleep(0.2 * 2 ** attempt)  # back off and retry
+          return None
+
+      async def main():
+          prompts = [f"q{i}" for i in range(50)]
+          results = await asyncio.gather(*(safe_call(p) for p in prompts))
+          print(sum(r is not None for r in results), "succeeded")
+
+      asyncio.run(main())
+  - title: Process results as they finish
+    code: |-
+      import asyncio
+
+      async def job(i):
+          await asyncio.sleep(3 - i)
+          return i
+
+      async def main():
+          tasks = [asyncio.create_task(job(i)) for i in range(3)]
+          for done in asyncio.as_completed(tasks):
+              print("finished", await done)
+
+      asyncio.run(main())
+    out: |-
+      finished 2
+      finished 1
+      finished 0
+useCases:
+  - title: Respecting rate limits
+    text: Keep requests under your provider's concurrency limit to avoid 429 errors.
+  - title: Bulk embeddings
+    text: Embed a million chunks with 16 concurrent requests, safely and quickly.
+  - title: Agent tool budgets
+    text: Give every tool call a timeout so one slow website cannot stall the whole agent.
+  - title: User-facing latency
+    text: If the big model does not answer in 5 s, fall back to a faster model.
+pitfalls:
+  - bad: Creating a new <code>Semaphore</code> inside each task. Every task gets its own, so there is no limit.
+    good: Create one semaphore and share it.
+  - bad: "<code>except asyncio.CancelledError: pass</code>"
+    good: Clean up, then <code>raise</code> again.
+exercises:
+  - title: Limit to 3
+    level: Beginner
+    q: Run 10 fake calls of 1 second each, at most 3 at a time. How long should it take?
+    hint: 10 calls / 3 at a time = 4 rounds.
+    solution: |-
+      import asyncio, time
+
+      sem = asyncio.Semaphore(3)
+
+      async def call(i):
+          async with sem:
+              await asyncio.sleep(1)
+              return i
+
+      async def main():
+          t = time.perf_counter()
+          await asyncio.gather(*(call(i) for i in range(10)))
+          print(round(time.perf_counter() - t))   # about 4 seconds
+
+      asyncio.run(main())
+    out: "4"
+  - title: Timeout with fallback
+    level: Intermediate
+    q: Write <code>with_fallback(primary, fallback, seconds)</code> that awaits <code>primary()</code>, but if it takes longer than <code>seconds</code>, returns <code>await fallback()</code>.
+    hint: Use <code>asyncio.wait_for</code> or <code>asyncio.timeout</code>, and catch <code>TimeoutError</code>.
+    solution: |-
+      import asyncio
+
+      async def with_fallback(primary, fallback, seconds):
+          try:
+              return await asyncio.wait_for(primary(), seconds)
+          except TimeoutError:
+              return await fallback()
+  - title: Rate per minute
+    level: Advanced
+    q: A semaphore limits <em>concurrency</em>, not <em>requests per minute</em>. Write a simple async limiter that allows at most N calls in any 60-second window.
+    hint: Keep a deque of timestamps. Before each call, drop timestamps older than 60 s. If N remain, sleep until the oldest expires. Protect it with an <code>asyncio.Lock</code>.
+    solution: |-
+      import asyncio, time
+      from collections import deque
+
+      class RateLimiter:
+          def __init__(self, per_minute: int):
+              self.n, self.calls, self.lock = per_minute, deque(), asyncio.Lock()
+
+          async def wait(self):
+              async with self.lock:
+                  while True:
+                      now = time.monotonic()
+                      while self.calls and now - self.calls[0] > 60:
+                          self.calls.popleft()
+                      if len(self.calls) < self.n:
+                          self.calls.append(now)
+                          return
+                      await asyncio.sleep(60 - (now - self.calls[0]))

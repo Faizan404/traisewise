@@ -1,0 +1,254 @@
+id: performance
+title: "Performance: profiling, caching and batching"
+summary: Measure before you optimize, cache repeated work, and batch calls to cut latency and cost.
+minutes: 30
+idea: |-
+  <p>The golden rule: <strong>measure first</strong>. Your guess about what is slow is often wrong.</p>
+  <ul>
+  <li><strong>Profiling</strong>: <code>cProfile</code> shows how much time each function takes. <code>time.perf_counter()</code> times one block. Tools like <code>py-spy</code> sample a running program without changing it.</li>
+  <li><strong>Caching</strong>: if you compute the same thing again and again, save the result. <code>@functools.lru_cache</code> remembers return values for given arguments. For LLMs, caching identical prompts saves both time and money.</li>
+  <li><strong>Batching</strong>: sending 100 texts in one embedding request is much faster than 100 requests of one text. Each request has fixed overhead (network round trip, auth, queueing).</li>
+  </ul>
+  <p>In AI apps, the model call usually dominates. So the biggest wins are often: fewer calls (caching), fewer round trips (batching), fewer tokens (shorter prompts), and calls in parallel (async).</p>
+analogy: Caching is writing the answer to a hard question on a sticky note, so next time you just read it. Batching is carrying all the groceries in one trip instead of walking back to the car for each bag.
+keyPoints:
+  - <code>lru_cache</code> needs hashable arguments (no lists or dicts).
+  - Give caches a size limit and think about when data becomes stale.
+  - Provider prompt caching can also cut cost for long, repeated prompt prefixes.
+viz:
+  - name: lru_cache hits and misses
+    code: |-
+      from functools import lru_cache
+
+      @lru_cache(maxsize=2)
+      def embed(text):
+          return slow_api(text)    # 300 ms
+
+      embed("refund")
+      embed("refund")
+      embed("login")
+      embed("shipping")
+    steps:
+      - line: 3
+        say: The cache starts empty and can hold 2 results.
+        do:
+          - [frame, C, 380, 40, 270, 150, cache (maxsize=2)]
+          - [box, api, 450, 300, slow_api  300 ms, 180]
+      - line: 7
+        say: "First call: a <b>miss</b>. The real function runs (300 ms) and the result is stored."
+        do:
+          - [chip, q1, 40, 60, embed("refund")]
+          - [cls, q1, warn]
+          - [link, q1, api, miss]
+          - [box, e1, 400, 80, '"refund" → [0.1, ...]']
+      - line: 8
+        say: "Same argument again: a <b>hit</b>. The saved result comes back instantly. No API call."
+        do:
+          - [unlink, q1, api]
+          - [del, q1]
+          - [chip, q2, 40, 60, embed("refund")]
+          - [cls, q2, ok]
+          - [link, q2, e1, "hit, 0 ms", ok]
+      - line: 9
+        say: "A new argument: miss, stored. The cache is now full."
+        do:
+          - [del, q2]
+          - [chip, q3, 40, 60, embed("login")]
+          - [cls, q3, warn]
+          - [link, q3, api, miss]
+          - [box, e2, 400, 130, '"login" → [0.7, ...]']
+      - line: 10
+        say: Another new one. To make room, the <b>least recently used</b> entry ("refund") is removed.
+        do:
+          - [unlink, q3, api]
+          - [del, q3]
+          - [chip, q4, 40, 60, embed("shipping")]
+          - [cls, q4, warn]
+          - [link, q4, api, miss]
+          - [del, e1]
+          - [move, e2, 400, 80]
+          - [box, e3, 400, 130, '"shipping" → [0.3, ...]']
+  - name: Batching requests
+    code: |-
+      # 6 separate calls
+      for t in texts:
+          embed([t])
+
+      # 1 batched call
+      embed(texts)
+    steps:
+      - line: [2, 3]
+        say: "Each request pays overhead: network round trip, auth, queueing. Here about 0.25 s each, plus a little work per text."
+        do:
+          - [note, ax, 30, 20, time →]
+          - [note, tk0, 102, 20, 0s]
+          - [note, tk1, 272, 20, 1s]
+          - [note, tk2, 442, 20, 2s]
+          - [note, tk3, 612, 20, 3s]
+          - [note, r0, 30, 70, one by one]
+          - [box, s0, 110, 60, "", 62]
+          - [box, s1, 178, 60, "", 62]
+          - [box, s2, 246, 60, "", 62]
+          - [box, s3, 314, 60, "", 62]
+          - [box, s4, 382, 60, "", 62]
+          - [box, s5, 450, 60, "", 62]
+      - line: 3
+        say: Six round trips add up to about 2.4 s.
+        do:
+          - [cls, s0 s1 s2 s3 s4 s5, warn]
+          - [note, t1, 522, 70, ≈ 2.4 s]
+      - line: 6
+        say: One batched request pays the overhead <b>once</b>. All texts are processed together on the server.
+        do:
+          - [note, r1, 30, 170, batched]
+          - [box, b, 110, 160, all 6 texts, 90]
+          - [cls, b, ok]
+          - [note, t2, 237.5, 170, ≈ 0.5 s]
+      - line: 6
+        say: Same results, about 5x faster, and fewer requests count against rate limits.
+        do:
+          - [note, n, 110, 260, "batch size is limited by the API (for example 100 to 2,048 texts)"]
+behind:
+  text: |-
+    <p><code>lru_cache</code> keeps a dict from arguments to results, plus a linked list that tracks which entries were used most recently. On a hit, the entry moves to the front. When the cache is full, the entry at the back (least recently used) is removed. All of this is O(1).</p>
+    <p>Arguments become the dict key, so they must be <strong>hashable</strong>. That is why <code>lru_cache</code> fails with lists. Convert them to tuples first.</p>
+    <p><code>cProfile</code> records every function call and how long it took. Look at <strong>cumulative time</strong> (the function and everything it calls) to find the slow branch, then <strong>total time</strong> (time in the function itself) to find the exact hot spot.</p>
+  viz:
+    - name: Reading a profile
+      code: |-
+        python -m cProfile -s cumtime rag.py
+
+           ncalls  cumtime  function
+                1    4.10   answer()
+               12    3.60   call_llm()
+                1    0.35   retrieve()
+              240    0.12   clean_text()
+      steps:
+        - line: 1
+          say: Run your script under the profiler, sorted by cumulative time.
+          do:
+            - [note, n, 40, 30, where does the time go? (4.1 s total)]
+        - line: 4
+          say: <code>answer()</code> takes 4.1 s in total, including everything it calls.
+          do:
+            - [box, a, 40, 70, answer()  4.10 s, 600]
+        - line: 5
+          say: <code>call_llm</code> takes 3.6 s, called 12 times. This is where to look. Can these calls be cached, batched or run in parallel?
+          do:
+            - [box, l, 40, 130, call_llm ×12  3.60 s, 527]
+            - [cls, l, err]
+        - line: [6, 7]
+          say: Retrieval and text cleaning are small. Optimizing <code>clean_text</code> would save almost nothing.
+          do:
+            - [box, r, 40, 190, retrieve 0.35 s, 120]
+            - [box, c, 40, 250, clean 0.12 s, 110]
+            - [cls, r c, dim]
+examples:
+  - title: Caching LLM responses on disk
+    code: |-
+      import hashlib, json
+      from pathlib import Path
+
+      CACHE = Path(".llm_cache"); CACHE.mkdir(exist_ok=True)
+
+      def cached_complete(model: str, prompt: str, temperature: float = 0.0) -> str:
+          key = hashlib.sha256(json.dumps([model, prompt, temperature]).encode()).hexdigest()
+          path = CACHE / f"{key}.json"
+          if path.exists():
+              return json.loads(path.read_text())["text"]       # hit
+          text = call_llm(model, prompt, temperature)            # miss: real call
+          path.write_text(json.dumps({"text": text}))
+          return text
+      # Only cache deterministic calls (temperature 0), and include every input in the key.
+  - title: Batched embedding with concurrency
+    code: |-
+      import asyncio
+      from itertools import batched   # Python 3.12+
+
+      async def embed_corpus(texts: list[str], batch_size: int = 128, concurrency: int = 4):
+          sem = asyncio.Semaphore(concurrency)
+          async def one(batch):
+              async with sem:
+                  return await embed_api(list(batch))      # one request per batch
+          results = await asyncio.gather(*(one(b) for b in batched(texts, batch_size)))
+          return [vec for batch in results for vec in batch]
+  - title: Quick timing
+    code: |-
+      import time
+      from contextlib import contextmanager
+
+      @contextmanager
+      def timed(label):
+          t = time.perf_counter()
+          yield
+          print(f"{label}: {(time.perf_counter() - t) * 1000:.1f} ms")
+
+      with timed("retrieve"):
+          docs = retrieve("refund policy")
+useCases:
+  - title: Cheaper evals
+    text: Cache model outputs so re-running an eval after a scoring change costs nothing.
+  - title: Faster ingestion
+    text: Batch embeddings and run batches in parallel to index millions of chunks.
+  - title: Prompt caching
+    text: Keep long system prompts and documents as a stable prefix so the provider can cache them and reduce cost and latency.
+pitfalls:
+  - bad: Optimizing code that is not slow.
+    good: Profile first. Fix the biggest cost.
+  - bad: <code>@lru_cache</code> on a method that takes a list, or caching responses with temperature > 0.
+    good: Use hashable (tuple) arguments, and cache only deterministic results.
+exercises:
+  - title: Memoize Fibonacci
+    level: Beginner
+    q: Make a recursive <code>fib(n)</code> fast with <code>lru_cache</code>, and print <code>fib(80)</code>.
+    hint: Add <code>@lru_cache(maxsize=None)</code> (or <code>@cache</code>).
+    solution: |-
+      from functools import cache
+
+      @cache
+      def fib(n):
+          return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+      print(fib(80))
+    out: "23416728348467685"
+  - title: Profile a function
+    level: Intermediate
+    q: Profile a function that builds a string with <code>+=</code> in a loop vs <code>join</code>. Use <code>cProfile</code> or <code>timeit</code> and compare.
+    hint: "<code>timeit.timeit(lambda: f(), number=100)</code>."
+    solution: |-
+      import timeit
+
+      def plus(n=20_000):
+          s = ""
+          for i in range(n):
+              s += str(i)
+          return s
+
+      def join(n=20_000):
+          return "".join(str(i) for i in range(n))
+
+      print("plus", round(timeit.timeit(plus, number=50), 3))
+      print("join", round(timeit.timeit(join, number=50), 3))
+  - title: TTL cache
+    level: Advanced
+    q: Write a decorator <code>@ttl_cache(seconds=60)</code> that caches results like <code>lru_cache</code>, but each entry expires after the given time.
+    hint: Store <code>(expires_at, value)</code> in a dict keyed by <code>(args, frozenset(kwargs.items()))</code>.
+    solution: |-
+      import functools, time
+
+      def ttl_cache(seconds: float):
+          def deco(func):
+              store = {}
+              @functools.wraps(func)
+              def wrapper(*args, **kwargs):
+                  key = (args, frozenset(kwargs.items()))
+                  hit = store.get(key)
+                  now = time.monotonic()
+                  if hit and hit[0] > now:
+                      return hit[1]
+                  value = func(*args, **kwargs)
+                  store[key] = (now + seconds, value)
+                  return value
+              wrapper.cache_clear = store.clear
+              return wrapper
+          return deco

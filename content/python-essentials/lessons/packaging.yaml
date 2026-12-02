@@ -1,0 +1,172 @@
+id: packaging
+title: Packaging and code quality tools
+summary: "pyproject.toml, ruff, mypy and pre-commit: keep a project tidy, typed and consistent."
+minutes: 20
+idea: |-
+  <p>A professional Python project has one config file and a few tools that run automatically.</p>
+  <ul>
+  <li><strong>pyproject.toml</strong>: the single place for project info: name, version, Python version, dependencies, and settings for your tools.</li>
+  <li><strong>ruff</strong>: an extremely fast linter (finds bugs and bad patterns) and formatter (makes code style consistent). It replaces flake8, isort and black.</li>
+  <li><strong>mypy</strong> (or pyright): a static type checker. It reads your type hints and finds type errors without running the code.</li>
+  <li><strong>pre-commit</strong>: runs these tools automatically on every <code>git commit</code>, so bad code never gets committed.</li>
+  </ul>
+analogy: pyproject.toml is the project's ID card and rule book in one. Ruff is a spell checker and editor. mypy is a proofreader who checks facts. pre-commit is the rule that nothing gets printed until all three are happy.
+keyPoints:
+  - Run the same checks locally (pre-commit) and in CI.
+  - Start with a few ruff rule sets and grow over time.
+  - Turn on mypy <code>strict</code> for new code, gradually for old code.
+viz:
+  - name: What happens on git commit
+    code: |-
+      git add agent.py
+      git commit -m "add search tool"
+      # pre-commit runs: ruff check --fix, ruff format, mypy
+    steps:
+      - line: 2
+        say: You commit. Before git saves anything, pre-commit runs the hooks on the changed files.
+        do:
+          - [box, c, 40, 50, git commit]
+          - [box, h1, 220, 50, ruff check --fix, 170]
+          - [box, h2, 220, 130, ruff format, 170]
+          - [box, h3, 220, 210, mypy, 170]
+          - [link, c, h1]
+      - line: 3
+        say: ruff finds an unused import and removes it automatically.
+        do:
+          - [cls, h1, ok]
+          - [note, n1, 420, 56, "removed: import os"]
+          - [link, h1, h2]
+      - line: 3
+        say: ruff formats the code to the project style.
+        do:
+          - [cls, h2, ok]
+          - [note, n2, 420, 136, reformatted 1 file]
+          - [link, h2, h3]
+      - line: 3
+        say: "mypy finds a real bug: a function can return <code>None</code> but the caller treats it as a string. The commit is <b>blocked</b>."
+        do:
+          - [cls, h3, err]
+          - [
+              note,
+              n3,
+              420,
+              210,
+              'agent.py:42: "None" has
+
+                no attribute "lower"'
+            ]
+      - line: 2
+        say: You fix it and commit again. All hooks pass, and the commit is saved. CI runs the same checks, so the main branch stays clean.
+        do:
+          - [cls, h3, ok]
+          - [set, n3, {label: "Success: no issues found"}]
+          - [box, done, 40, 300, commit saved]
+          - [cls, done, ok]
+          - [link, h3, done]
+behind:
+  text: |-
+    <p><code>pyproject.toml</code> has standard sections. <code>[project]</code> describes the package and its dependencies (PEP 621). <code>[build-system]</code> names the tool that builds it into a <strong>wheel</strong> (a ready-to-install zip). <code>[tool.ruff]</code>, <code>[tool.mypy]</code> and <code>[tool.pytest.ini_options]</code> hold tool settings.</p>
+    <p>When you run <code>uv build</code> or <code>pip install .</code>, the build backend reads <code>[project]</code>, collects your source files and metadata, and produces a wheel that any environment can install.</p>
+  viz: []
+examples:
+  - title: A complete pyproject.toml
+    lang: toml
+    file: pyproject.toml
+    code: |-
+      [project]
+      name = "support-agent"
+      version = "0.1.0"
+      requires-python = ">=3.12"
+      dependencies = [
+          "anthropic>=0.40",
+          "fastapi>=0.115",
+          "pydantic-settings>=2.6",
+          "httpx>=0.27",
+      ]
+
+      [dependency-groups]
+      dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.8", "mypy>=1.13", "pre-commit>=4"]
+
+      [build-system]
+      requires = ["hatchling"]
+      build-backend = "hatchling.build"
+
+      [tool.ruff]
+      line-length = 100
+      [tool.ruff.lint]
+      select = ["E", "F", "I", "UP", "B", "ASYNC"]   # errors, pyflakes, imports, upgrades, bugbear, async
+
+      [tool.mypy]
+      strict = true
+      plugins = ["pydantic.mypy"]
+
+      [tool.pytest.ini_options]
+      asyncio_mode = "auto"
+  - title: pre-commit config
+    lang: yaml
+    file: .pre-commit-config.yaml
+    code: |-
+      repos:
+        - repo: https://github.com/astral-sh/ruff-pre-commit
+          rev: v0.8.0
+          hooks:
+            - id: ruff
+              args: [--fix]
+            - id: ruff-format
+        - repo: https://github.com/pre-commit/mirrors-mypy
+          rev: v1.13.0
+          hooks:
+            - id: mypy
+              additional_dependencies: [pydantic]
+
+      # install once:  uv run pre-commit install
+useCases:
+  - title: Team projects
+    text: Everyone gets the same formatting and checks, so code reviews focus on logic, not style.
+  - title: Catching async bugs
+    text: ruff's <code>ASYNC</code> rules flag blocking calls inside async functions.
+  - title: Shipping SDKs
+    text: Publish internal tools or agent libraries as installable packages.
+pitfalls: []
+exercises:
+  - title: Run ruff
+    level: Beginner
+    q: Create a file with an unused import and bad spacing. Run <code>ruff check</code> and <code>ruff format</code>, and describe what changed.
+    hint: <code>uvx ruff check --fix file.py</code> and <code>uvx ruff format file.py</code>.
+    solution: |-
+      # before
+      import os
+      def add( a,b ):
+          return a+b
+
+      # after: ruff check --fix && ruff format
+      def add(a, b):
+          return a + b
+  - title: Make mypy happy
+    level: Intermediate
+    q: 'mypy says <code>Item "None" of "str | None" has no attribute "upper"</code> for <code>def shout(x: str | None) -> str: return x.upper()</code>. Fix it properly.'
+    hint: Handle the <code>None</code> case before using the value (type narrowing).
+    solution: |-
+      def shout(x: str | None) -> str:
+          if x is None:
+              return ""
+          return x.upper()      # mypy knows x is str here
+  - title: CI workflow
+    level: Advanced
+    q: Write a GitHub Actions job that installs uv, syncs dependencies, and runs ruff, mypy and pytest.
+    hint: Use <code>astral-sh/setup-uv</code>, then <code>uv sync</code> and <code>uv run ...</code>.
+    solution: |-
+      # .github/workflows/ci.yml
+      # name: ci
+      # on: [push, pull_request]
+      # jobs:
+      #   check:
+      #     runs-on: ubuntu-latest
+      #     steps:
+      #       - uses: actions/checkout@v4
+      #       - uses: astral-sh/setup-uv@v5
+      #       - run: uv sync --all-groups
+      #       - run: uv run ruff check .
+      #       - run: uv run ruff format --check .
+      #       - run: uv run mypy src
+      #       - run: uv run pytest -q

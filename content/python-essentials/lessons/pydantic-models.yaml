@@ -1,0 +1,338 @@
+id: pydantic-models
+title: Pydantic models, fields and validators
+summary: Turn messy input, like LLM output, into clean, checked Python objects, or get a clear error.
+minutes: 40
+idea: |-
+  <p>Data coming into your app can be wrong: a user sends text where a number should be, or a model returns <code>"age": "thirty"</code>. <strong>Pydantic</strong> checks data against the types you declare and converts it when it safely can.</p>
+  <ul>
+  <li>Inherit from <code>BaseModel</code> and list fields with type hints, just like a dataclass.</li>
+  <li>Creating a model <strong>validates</strong> the data. <code>"31"</code> becomes <code>31</code> for an <code>int</code> field. Bad data raises <code>ValidationError</code> that lists every problem.</li>
+  <li><code>Field(...)</code> adds rules and documentation: <code>Field(ge=0, le=2, description="...")</code>.</li>
+  <li><strong>Nested models</strong>: a field can be another model, or a list of models.</li>
+  <li><code>@field_validator</code> adds your own check for one field. <code>@model_validator</code> checks several fields together.</li>
+  <li><code>model_validate(dict)</code>, <code>model_validate_json(text)</code>, <code>model_dump()</code> and <code>model_dump_json()</code> move data in and out.</li>
+  </ul>
+  <p>This page uses <strong>Pydantic v2</strong>, the current version. Its core is written in Rust, so validation is very fast.</p>
+analogy: Pydantic is the security desk at a building entrance. Every visitor (piece of data) is checked against the guest list (your model). Small fixes are made on the spot, like writing a name tag. Anyone who does not match is turned away with a clear reason.
+keyPoints:
+  - Dataclasses trust you. Pydantic checks you.
+  - "Validate at the edges of your system: API requests, LLM outputs, config files."
+  - Use <code>model_config = ConfigDict(strict=True)</code> if you do not want any type conversion.
+  - <code>ValidationError.errors()</code> gives a list you can send back to the model so it can fix its output.
+viz:
+  - name: Validating LLM output
+    code: |-
+      from pydantic import BaseModel, Field
+
+      class Person(BaseModel):
+          name: str
+          age: int = Field(ge=0, le=130)
+          email: str | None = None
+
+      raw = {"name": "Ava", "age": "31", "extra": 1}
+      p = Person.model_validate(raw)
+      print(p)
+    steps:
+      - line: 8
+        say: Raw data from a model. <code>age</code> is a string, and there is an unknown key.
+        do:
+          - [frame, IN, 30, 30, 200, 210, raw dict]
+          - [chip, r1, 50, 70, 'name: "Ava"']
+          - [chip, r2, 50, 120, 'age: "31"']
+          - [chip, r3, 50, 170, "extra: 1"]
+          - [frame, M, 270, 30, 380, 210, Person model checks]
+          - [box, f1, 290, 70, "name: str"]
+          - [box, f2, 290, 120, "age: int, 0 to 130"]
+          - [box, f3, 290, 170, "email: str | None"]
+      - line: 9
+        say: <code>name</code> is a string. It passes as is.
+        do:
+          - [link, r1, f1, "", ok]
+          - [cls, f1, ok]
+      - line: 9
+        say: <code>"31"</code> is not an int, but it is a clean number string, so Pydantic <b>converts</b> it to <code>31</code> (lax mode). Then it checks 0 ≤ 31 ≤ 130.
+        do:
+          - [link, r2, f2, '"31" → 31', ok]
+          - [cls, f2, ok]
+      - line: 9
+        say: <code>email</code> is missing, so its default <code>None</code> is used. <code>extra</code> is ignored by default.
+        do:
+          - [cls, f3, ok]
+          - [cls, r3, dim]
+      - line: 10
+        say: You get a typed object you can trust.
+        out: name='Ava' age=31 email=None
+        do:
+          - [box, out, 160, 300, "Person(name='Ava', age=31, email=None)"]
+          - [cls, out, ok]
+          - [link, M, out]
+  - name: When validation fails
+    code: |-
+      bad = {"name": None, "age": "thirty"}
+      try:
+          Person.model_validate(bad)
+      except ValidationError as e:
+          print(e.error_count(), "errors")
+          for err in e.errors():
+              print(err["loc"], err["msg"])
+    steps:
+      - line: 1
+        say: This time the data is wrong in two places.
+        do:
+          - [chip, r1, 40, 70, "name: None"]
+          - [chip, r2, 40, 130, 'age: "thirty"']
+          - [box, f1, 300, 64, "name: str"]
+          - [box, f2, 300, 124, "age: int"]
+      - line: 3
+        say: <code>None</code> is not a string. That is error 1. Pydantic <b>keeps going</b> to find all errors, not just the first.
+        do:
+          - [link, r1, f1, "", err]
+          - [cls, f1, err]
+      - line: 3
+        say: <code>"thirty"</code> cannot become an int. Error 2.
+        do:
+          - [link, r2, f2, "", err]
+          - [cls, f2, err]
+      - line: [4, 7]
+        say: One <code>ValidationError</code> lists every problem with its location. You can send this text back to the LLM and ask it to try again.
+        out: |-
+          2 errors
+          ('name',) Input should be a valid string
+          ('age',) Input should be a valid integer, unable to parse string as an integer
+        do:
+          - [
+              box,
+              e,
+              40,
+              230,
+              "ValidationError: 2 errors
+
+                \  name: Input should be a valid string
+
+                \  age: Input should be a valid integer"
+            ]
+          - [cls, e, err]
+  - name: Nested models and validators
+    code: |-
+      class Source(BaseModel):
+          url: str
+          score: float
+
+      class Answer(BaseModel):
+          text: str
+          sources: list[Source]
+
+          @field_validator("text")
+          @classmethod
+          def not_empty(cls, v):
+              if not v.strip():
+                  raise ValueError("empty answer")
+              return v.strip()
+    steps:
+      - line: [5, 7]
+        say: <code>Answer</code> contains a list of <code>Source</code> models. Pydantic validates the whole tree.
+        do:
+          - [frame, A, 30, 30, 300, 230, Answer]
+          - [box, t, 50, 70, "text: str"]
+          - [frame, L, 50, 120, 260, 120, "sources: list[Source]"]
+          - [box, s0, 70, 160, Source, 100]
+          - [box, s1, 190, 160, Source, 100]
+      - line: [1, 3]
+        say: Each item in the list must be a valid <code>Source</code>, with a <code>url</code> and a float <code>score</code>.
+        do:
+          - [frame, S, 380, 120, 270, 120, Source]
+          - [box, u, 400, 160, "url: str"]
+          - [box, sc, 520, 160, "score: float"]
+          - [link, s1, S]
+      - line: [9, 14]
+        say: Your own <code>@field_validator</code> runs <b>after</b> the type check. It can reject the value or clean it.
+        do:
+          - [chip, v, 380, 40, '@field_validator("text")']
+          - [link, v, t]
+          - [note, n, 380, 80, "strip spaces, reject empty text"]
+      - line: 14
+        say: If anything inside fails, the error shows the exact path, like <code>sources.1.score</code>.
+        do:
+          - [cls, sc, err]
+          - [note, err, 380, 270, error at sources → 1 → score]
+          - [cls, err, err]
+behind:
+  text: |-
+    <p>When Python creates your model class, Pydantic reads the type hints and <code>Field</code> settings and builds a <strong>core schema</strong>: a description of how to validate each field. <code>pydantic-core</code>, written in Rust, compiles this into a fast validator once, at class creation.</p>
+    <p>When you create an object, the data goes through that validator in a fixed order: <em>before</em> validators, then the type check and conversion, then <em>after</em> validators (the default for <code>@field_validator</code>), then model validators. Only if everything passes does Python get a model instance.</p>
+    <p>In <strong>lax mode</strong> (the default), safe conversions are allowed, like <code>"31"</code> to <code>31</code>. In <strong>strict mode</strong>, the type must already be correct.</p>
+  viz:
+    - name: The validation pipeline
+      code: |-
+        class Settings(BaseModel):
+            temperature: float = Field(ge=0, le=2)
+
+            @field_validator("temperature", mode="before")
+            @classmethod
+            def parse_pct(cls, v):
+                return float(v.rstrip("%")) / 100 * 2 if isinstance(v, str) and v.endswith("%") else v
+
+        Settings(temperature="35%")
+      steps:
+        - line: [1, 7]
+          say: At class creation, Pydantic compiles a validator chain for <code>temperature</code>.
+          do:
+            - [box, b, 40, 140, "before\nvalidator", 110]
+            - [box, c, 190, 140, "type check\n+ convert", 110]
+            - [box, g, 340, 140, "constraints\nge=0, le=2", 120]
+            - [box, a, 500, 140, "after\nvalidators", 110]
+            - [link, b, c]
+            - [link, c, g]
+            - [link, g, a]
+        - line: 9
+          say: The raw value <code>"35%"</code> enters the chain.
+          do:
+            - [chip, v, 40, 60, '"35%"']
+        - line: [4, 7]
+          say: The <b>before</b> validator runs on the raw input and turns <code>"35%"</code> into <code>0.7</code>.
+          hl: b
+          do:
+            - [move, v, 60, 240]
+            - [set, v, {label: "0.7"}]
+            - [cls, b, ok]
+        - line: 2
+          say: "Type check: 0.7 is a float. Constraints: between 0 and 2. Pass."
+          do:
+            - [move, v, 360, 240]
+            - [cls, c g, ok]
+        - line: 9
+          say: No after validators here, so the model is created with <code>temperature=0.7</code>.
+          do:
+            - [move, v, 520, 240]
+            - [cls, a, ok]
+            - [cls, v, ok]
+            - [note, n, 40, 320, Settings(temperature=0.7)]
+examples:
+  - title: A support ticket extracted by an LLM
+    code: |-
+      from typing import Literal
+      from pydantic import BaseModel, Field, field_validator, ValidationError
+
+      class Ticket(BaseModel):
+          title: str = Field(min_length=5, max_length=100)
+          priority: Literal["low", "medium", "high"]
+          tags: list[str] = Field(default_factory=list, max_length=5)
+          customer_email: str | None = None
+
+          @field_validator("tags")
+          @classmethod
+          def lowercase_tags(cls, tags: list[str]) -> list[str]:
+              return sorted({t.lower().strip() for t in tags})
+
+      llm_json = '{"title": "Login broken", "priority": "high", "tags": ["Auth", "auth ", "UI"]}'
+      ticket = Ticket.model_validate_json(llm_json)
+      print(ticket.tags, ticket.model_dump_json())
+
+      try:
+          Ticket.model_validate({"title": "Hi", "priority": "urgent"})
+      except ValidationError as e:
+          print(e.error_count(), [err["loc"][0] for err in e.errors()])
+    out: |-
+      ['auth', 'ui'] {"title":"Login broken","priority":"high","tags":["auth","ui"],"customer_email":null}
+      2 ['title', 'priority']
+  - title: Checking fields together
+    code: |-
+      from pydantic import BaseModel, model_validator
+
+      class DateRange(BaseModel):
+          start: int
+          end: int
+
+          @model_validator(mode="after")
+          def check_order(self):
+              if self.end < self.start:
+                  raise ValueError("end must be after start")
+              return self
+
+      print(DateRange(start=1, end=5))
+    out: start=1 end=5
+  - title: Self-correcting LLM loop
+    text: When validation fails, send the errors back to the model and ask again.
+    code: |-
+      def extract(text: str, attempts: int = 3) -> Ticket:
+          messages = [{"role": "user", "content": f"Return JSON for a Ticket from: {text}"}]
+          for _ in range(attempts):
+              reply = call_llm(messages)
+              try:
+                  return Ticket.model_validate_json(reply)
+              except ValidationError as e:
+                  messages += [
+                      {"role": "assistant", "content": reply},
+                      {"role": "user", "content": f"Fix these errors and return only JSON:\n{e}"},
+                  ]
+          raise RuntimeError("model could not produce a valid Ticket")
+useCases:
+  - title: Structured extraction
+    text: Turn emails, invoices or chats into typed records, with errors you can act on.
+  - title: API requests and responses
+    text: FastAPI uses Pydantic models to validate request bodies and document responses.
+  - title: Agent tool arguments
+    text: Validate the arguments the model chose before running a tool that touches real systems.
+  - title: Settings
+    text: <code>pydantic-settings</code> loads and validates config from environment variables.
+pitfalls:
+  - bad: Trusting <code>json.loads(llm_reply)</code> and using the dict directly.
+    good: <code>Model.model_validate_json(llm_reply)</code>, and handle <code>ValidationError</code>.
+  - bad: Using v1 methods like <code>.dict()</code>, <code>.parse_obj()</code> and <code>@validator</code> in new code.
+    good: "Use v2: <code>model_dump()</code>, <code>model_validate()</code>, <code>@field_validator</code>."
+exercises:
+  - title: Product model
+    level: Beginner
+    q: 'Create a model <code>Product</code> with <code>name</code> (str), <code>price</code> (float, must be > 0) and <code>in_stock</code> (bool, default True). Validate <code>{"name": "Pen", "price": "1.5"}</code>.'
+    hint: Use <code>Field(gt=0)</code>.
+    solution: |-
+      from pydantic import BaseModel, Field
+
+      class Product(BaseModel):
+          name: str
+          price: float = Field(gt=0)
+          in_stock: bool = True
+
+      print(Product.model_validate({"name": "Pen", "price": "1.5"}))
+    out: name='Pen' price=1.5 in_stock=True
+  - title: Normalize a field
+    level: Intermediate
+    q: Add a validator so a <code>username</code> field is lowercased and must only contain letters, digits and underscores.
+    hint: <code>@field_validator("username")</code> plus <code>str.isidentifier()</code> or a regex.
+    solution: |-
+      import re
+      from pydantic import BaseModel, field_validator
+
+      class User(BaseModel):
+          username: str
+
+          @field_validator("username")
+          @classmethod
+          def clean(cls, v: str) -> str:
+              v = v.strip().lower()
+              if not re.fullmatch(r"[a-z0-9_]+", v):
+                  raise ValueError("only letters, digits and _ allowed")
+              return v
+
+      print(User(username="  Ava_01 "))
+    out: username='ava_01'
+  - title: Discriminated union
+    level: Advanced
+    q: 'An agent returns either <code>{"type": "search", "query": ...}</code> or <code>{"type": "answer", "text": ...}</code>. Model this so Pydantic picks the right class based on <code>type</code>.'
+    hint: Use <code>Literal</code> for <code>type</code> in each model, then <code>Annotated[A | B, Field(discriminator="type")]</code>.
+    solution: |-
+      from typing import Annotated, Literal
+      from pydantic import BaseModel, Field, TypeAdapter
+
+      class Search(BaseModel):
+          type: Literal["search"]
+          query: str
+
+      class Answer(BaseModel):
+          type: Literal["answer"]
+          text: str
+
+      Action = Annotated[Search | Answer, Field(discriminator="type")]
+      action = TypeAdapter(Action).validate_json('{"type": "search", "query": "weather"}')
+      print(type(action).__name__, action.query)
+    out: Search weather

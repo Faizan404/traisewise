@@ -1,0 +1,62 @@
+id: python-essentials
+groups:
+  - id: core
+    title: Core language
+    tier: 1
+    blurb: The building blocks you use in every file.
+    lessons:
+      - data-structures
+      - functions
+      - oop
+      - dataclasses
+      - errors
+      - files
+      - modules
+  - id: pythonic
+    title: Pythonic features
+    tier: 1
+    blurb: "Decorators, generators and types: how AI libraries are written."
+    lessons:
+      - decorators
+      - generators
+      - iterators
+      - type-hints
+      - strings
+  - id: async
+    title: Async programming
+    tier: 1
+    blurb: Call many models at once without waiting around.
+    lessons:
+      - async-await
+      - async-generators
+      - semaphores
+      - concurrency
+  - id: pydantic
+    title: Pydantic
+    tier: 1
+    blurb: Validate data and power structured outputs and tool calls.
+    lessons:
+      - pydantic-models
+      - json-schema
+  - id: tooling
+    title: AI engineering tooling
+    tier: 2
+    blurb: APIs, config, tests, logs, retries and databases.
+    lessons:
+      - fastapi
+      - http-clients
+      - env-config
+      - testing
+      - logging
+      - retries
+      - databases
+  - id: extras
+    title: Good to have
+    tier: 3
+    blurb: Numbers, packaging, Docker, speed and background work.
+    lessons:
+      - numpy-pandas
+      - packaging
+      - docker
+      - performance
+      - concurrency-tools

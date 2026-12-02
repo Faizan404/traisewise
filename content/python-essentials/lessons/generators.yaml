@@ -1,0 +1,291 @@
+id: generators
+title: Generators and yield
+summary: Produce values one at a time. This is how LLM responses stream to the screen.
+minutes: 35
+idea: |-
+  <p>A normal function runs to the end and returns once. A <strong>generator function</strong> uses <code>yield</code> instead. Each <code>yield</code> gives back one value and <strong>pauses</strong> the function. The next time you ask, it continues from exactly where it stopped.</p>
+  <p>Why this matters:</p>
+  <ul>
+  <li><strong>Memory</strong>: you never hold all values at once. You can process a 10 GB file with a few kilobytes of memory.</li>
+  <li><strong>Speed to first result</strong>: the first value is ready right away. Chat apps show the first words of a reply while the model is still writing the rest.</li>
+  <li><strong>Pipelines</strong>: you can chain generators: read, then clean, then batch, then embed. Each item flows through all steps before the next is read.</li>
+  </ul>
+  <p>A <strong>generator expression</strong> is like a list comprehension with round brackets: <code>(x * 2 for x in data)</code>.</p>
+analogy: "A list is a full buffet: all the food is cooked before you start. A generator is a chef cooking one dish at a time when you ask for it. You start eating sooner, and the kitchen needs less space."
+keyPoints:
+  - Calling a generator function runs <b>no code</b>. It just returns a generator object.
+  - A generator can be used only once. After the end, it is empty.
+  - <code>yield from other()</code> passes through every value of another generator.
+viz:
+  - name: yield pauses the function
+    code: |-
+      def count_up(n):
+          i = 1
+          while i <= n:
+              yield i
+              i += 1
+
+      g = count_up(3)
+      print(next(g))
+      print(next(g))
+      print(list(g))
+    steps:
+      - line: 7
+        say: Calling <code>count_up(3)</code> does not run the body. It creates a <b>generator object</b> in a "created" state.
+        do:
+          - [var, g, 40, 60, g]
+          - [frame, G, 140, 30, 330, 180, generator count_up(3)]
+          - [link, g, G]
+          - [note, st, 160, 64, "state: created, nothing run yet"]
+      - line: 4
+        say: <code>next(g)</code> runs the body until the first <code>yield</code>. It hands out 1 and pauses.
+        out: "1"
+        do:
+          - [set, st, {label: "state: paused at yield"}]
+          - [box, i, 160, 110, i = 1]
+          - [cls, G, warn]
+          - [chip, v, 520, 116, "1"]
+      - line: 4
+        say: "The next <code>next(g)</code> continues after <code>yield</code>: <code>i += 1</code>, loop again, yield 2. Local variable <code>i</code> was kept."
+        out: "2"
+        do:
+          - [set, i, {label: i = 2}]
+          - [set, v, {label: "2"}]
+      - line: 5
+        say: <code>list(g)</code> keeps calling <code>next</code>. It gets 3. Then the loop ends.
+        do:
+          - [set, i, {label: i = 3}]
+          - [set, v, {label: "3"}]
+          - [cls, G, ""]
+      - line: 10
+        say: When the function ends, the generator raises <code>StopIteration</code>. <code>list()</code> catches it and stops. The generator is now used up.
+        out: "[3]"
+        do:
+          - [set, st, {label: "state: finished (exhausted)"}]
+          - [cls, G, ok]
+          - [del, v]
+          - [chip, si, 520, 116, StopIteration]
+          - [cls, si, err]
+  - name: List vs generator memory
+    code: |-
+      big_list = [x * x for x in range(1_000_000)]
+      big_gen  = (x * x for x in range(1_000_000))
+
+      import sys
+      print(sys.getsizeof(big_list))
+      print(sys.getsizeof(big_gen))
+    steps:
+      - line: 1
+        say: A list comprehension computes <b>every</b> value now and stores all of them.
+        do:
+          - [var, l, 30, 60, big_list]
+          - [frame, L, 140, 30, 500, 140, "list: 1,000,000 values in memory"]
+          - [box, x0, 160, 70, "0", 52, ""]
+          - [box, x1, 218, 70, "1", 52, ""]
+          - [box, x2, 276, 70, "4", 52, ""]
+          - [box, x3, 334, 70, "9", 52, ""]
+          - [box, x4, 392, 70, "16", 52, ""]
+          - [box, x5, 450, 70, "25", 52, ""]
+          - [box, x6, 508, 70, ..., 52, ""]
+          - [box, x7, 566, 70, ∞, 52, ""]
+          - [link, l, L]
+      - line: 2
+        say: A generator expression stores only <b>a recipe</b> and its current position.
+        do:
+          - [var, gg, 30, 250, big_gen]
+          - [box, G, 140, 244, "recipe: x*x, next x = 0"]
+          - [link, gg, G]
+          - [cls, G, ok]
+      - line: 5
+        say: The list uses about 8 MB.
+        out: "8448728"
+        hl: L
+      - line: 6
+        say: The generator uses about 200 bytes, no matter how big the range is.
+        out: "208"
+        hl: G
+  - name: A streaming pipeline
+    code: |-
+      def read():
+          yield from ["  hi ", "", " ok "]
+
+      def clean(lines):
+          for line in lines:
+              if line.strip():
+                  yield line.strip()
+
+      for text in clean(read()):
+          print(text)
+    steps:
+      - line: 9
+        say: Two generators are chained. Nothing has been read yet.
+        do:
+          - [box, R, 40, 60, read(), 140]
+          - [box, C, 270, 60, clean(), 140]
+          - [box, F, 500, 60, for loop, 140]
+          - [link, R, C]
+          - [link, C, F]
+      - line: [2, 7]
+        say: The loop asks <code>clean</code> for a value. <code>clean</code> asks <code>read</code>. One item flows through.
+        out: hi
+        do:
+          - [chip, i0, 290, 140, '"hi"']
+          - [cls, i0, ok]
+          - [note, n, 40, 140, '"  hi " was read and stripped']
+      - line: 6
+        say: The next item is an empty string. <code>clean</code> drops it and asks <code>read</code> again.
+        do:
+          - [del, i0]
+          - [chip, i1, 80, 200, '""']
+          - [cls, i1, err]
+          - [set, n, {label: '"" is skipped inside clean()'}]
+      - line: 10
+        say: The last item flows through. Only <b>one item</b> was ever in memory at a time.
+        out: ok
+        do:
+          - [del, i1]
+          - [chip, i2, 520, 140, '"ok"']
+          - [cls, i2, ok]
+          - [set, n, {label: works the same for a 50 GB file}]
+behind:
+  text: |-
+    <p>A normal function call creates a frame on the call stack and throws it away when the function returns. A generator <strong>keeps its frame alive</strong> inside the generator object. The frame stores the local variables and the exact instruction where it paused.</p>
+    <p><code>next(gen)</code> puts that frame back on the stack and resumes it. At <code>yield</code>, the frame is taken off the stack again, but not destroyed. When the function finishes, Python raises <code>StopIteration</code>, which <code>for</code> loops handle for you.</p>
+    <p>Generators can also <em>receive</em> values with <code>gen.send(value)</code>. This was the original basis of Python's coroutines, which grew into <code>async</code>/<code>await</code>.</p>
+  viz:
+    - name: The saved frame
+      code: |-
+        def tokens():
+            yield "Hel"
+            yield "lo"
+
+        g = tokens()
+        next(g)
+        next(g)
+      steps:
+        - line: 5
+          say: The generator object holds a frame that is not on the stack yet.
+          do:
+            - [frame, S, 30, 30, 260, 340, call stack]
+            - [box, mod, 50, 310, module frame, 220]
+            - [frame, H, 360, 30, 290, 200, generator object (heap)]
+            - [box, fr, 380, 80, "frame: line 1, no locals", 250]
+        - line: 2
+          say: <code>next(g)</code> pushes the saved frame onto the stack and runs it.
+          do:
+            - [move, fr, 50, 240]
+            - [set, fr, {w: 220}]
+            - [cls, fr, hl]
+        - line: 2
+          say: At <code>yield</code> the frame goes back to the generator object, with its position saved (line 2).
+          do:
+            - [move, fr, 380, 80]
+            - [set, fr, {label: "frame: paused at line 2", w: 250}]
+            - [cls, fr, warn]
+            - [chip, o, 380, 150, '"Hel"']
+        - line: 3
+          say: Next call resumes from line 2, yields "lo" and pauses again at line 3.
+          do:
+            - [set, fr, {label: "frame: paused at line 3"}]
+            - [set, o, {label: '"lo"'}]
+examples:
+  - title: Streaming tokens from an LLM
+    text: SDKs give you a stream you can loop over. Wrapping it in your own generator lets you add logic while still streaming.
+    code: |-
+      def stream_reply(client, prompt):
+          with client.messages.stream(
+              model="claude-sonnet-5-5",
+              max_tokens=500,
+              messages=[{"role": "user", "content": prompt}],
+          ) as stream:
+              for text in stream.text_stream:
+                  yield text                 # pass each chunk on at once
+
+      for chunk in stream_reply(client, "Explain generators"):
+          print(chunk, end="", flush=True)
+  - title: Batching for embedding APIs
+    text: Embedding APIs accept a batch of texts per request. A generator turns any stream into fixed-size batches.
+    code: |-
+      from itertools import islice
+
+      def batched(items, size):
+          it = iter(items)
+          while batch := list(islice(it, size)):
+              yield batch
+
+      for batch in batched(range(7), 3):
+          print(batch)
+    out: |-
+      [0, 1, 2]
+      [3, 4, 5]
+      [6]
+  - title: Chunking a long document
+    code: |-
+      def chunk_text(text, size=40, overlap=10):
+          step = size - overlap
+          for start in range(0, len(text), step):
+              yield text[start:start + size]
+
+      doc = "Generators let you process data lazily, one piece at a time."
+      for c in chunk_text(doc):
+          print(repr(c))
+    out: |-
+      'Generators let you process data lazily, '
+      ' lazily, one piece at a time.'
+useCases:
+  - title: Token streaming
+    text: Server-sent events in FastAPI take a generator and send each chunk to the browser as it arrives.
+  - title: RAG ingestion
+    text: Read files, split into chunks, and embed in batches as one lazy pipeline.
+  - title: Paginated APIs
+    text: A generator that fetches page after page lets callers just loop over "all results".
+  - title: Log processing
+    text: Scan huge JSONL traces of agent runs without loading them all.
+pitfalls:
+  - bad: Looping over the same generator twice. The second loop gets nothing.
+    good: Create a new generator, or store results in a list if you need them twice.
+  - bad: <code>len(gen)</code> or <code>gen[0]</code>. Generators have no length and no indexing.
+    good: Use <code>next(gen)</code> for one item, or <code>list(gen)</code> if it is small.
+exercises:
+  - title: Even numbers
+    level: Beginner
+    q: Write a generator <code>evens(limit)</code> that yields even numbers from 0 up to <code>limit</code>.
+    hint: Use a <code>for</code> loop with <code>range(0, limit + 1, 2)</code> and <code>yield</code>.
+    solution: |-
+      def evens(limit):
+          for n in range(0, limit + 1, 2):
+              yield n
+
+      print(list(evens(8)))
+    out: "[0, 2, 4, 6, 8]"
+  - title: Fake token stream
+    level: Intermediate
+    q: Write <code>fake_stream(text, delay)</code> that yields one word at a time with a small sleep, to test a chat UI without calling a model.
+    hint: <code>time.sleep(delay)</code> before each <code>yield</code>.
+    solution: |-
+      import time
+
+      def fake_stream(text, delay=0.05):
+          for word in text.split():
+              time.sleep(delay)
+              yield word + " "
+
+      for t in fake_stream("Hello from a fake model"):
+          print(t, end="", flush=True)
+  - title: Paginate an API
+    level: Advanced
+    q: 'Write <code>all_items(fetch_page)</code> where <code>fetch_page(cursor)</code> returns <code>{"items": [...], "next": cursor_or_None}</code>. Yield every item across all pages.'
+    hint: Loop while the cursor is not None. Use <code>yield from</code> for the items.
+    solution: |-
+      def all_items(fetch_page):
+          cursor = None
+          while True:
+              page = fetch_page(cursor)
+              yield from page["items"]
+              cursor = page["next"]
+              if cursor is None:
+                  return
+
+      pages = {None: {"items": [1, 2], "next": "b"}, "b": {"items": [3], "next": None}}
+      print(list(all_items(lambda c: pages[c])))
+    out: "[1, 2, 3]"

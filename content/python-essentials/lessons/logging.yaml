@@ -1,0 +1,195 @@
+id: logging
+title: Logging and structured logs
+summary: Record what your AI app does, so you can debug, measure cost and latency, and audit behavior.
+minutes: 25
+idea: |-
+  <p><code>print</code> is fine for scripts. Real services need <strong>logging</strong>: messages with a level, a time, and where they came from, sent wherever you want (console, file, a log platform).</p>
+  <ul>
+  <li><strong>Levels</strong>: <code>DEBUG</code> (details), <code>INFO</code> (normal events), <code>WARNING</code> (something odd), <code>ERROR</code> (something failed), <code>CRITICAL</code>.</li>
+  <li><strong>Loggers</strong>: get one per module with <code>logging.getLogger(__name__)</code>.</li>
+  <li><strong>Handlers</strong> decide where logs go. <strong>Formatters</strong> decide how they look.</li>
+  <li><strong>Structured logs</strong>: write each log as JSON with fields (<code>model</code>, <code>latency_ms</code>, <code>tokens</code>, <code>request_id</code>). Log tools can then search, filter and chart them.</li>
+  </ul>
+  <p>For LLM apps, log every model call: model name, token counts, latency, cost, and a request ID that links all logs for one user request.</p>
+analogy: Logging is a ship's logbook. Every event is written with a time and how serious it was. Structured logging is using a form with fixed boxes instead of free text, so later you can quickly find "every storm in March".
+keyPoints:
+  - Use <code>log.info("x=%s", x)</code> (lazy) or structured fields, not f-strings, for values in hot paths.
+  - <code>log.exception(...)</code> inside <code>except</code> records the full traceback.
+  - Never log secrets or full user data without a reason. Mask PII.
+viz:
+  - name: From log call to output
+    code: |-
+      log = logging.getLogger("app.llm")
+      logging.basicConfig(level=logging.INFO)
+
+      log.debug("raw payload %s", payload)
+      log.info("call done", extra={"latency_ms": 820})
+      log.error("rate limited")
+    steps:
+      - line: [1, 2]
+        say: A logger named <code>app.llm</code>, with level INFO. A handler writes to the console using a formatter.
+        do:
+          - [box, lg, 40, 60, logger app.llm  (INFO), 220]
+          - [box, hd, 340, 60, "handler: console"]
+          - [box, fm, 340, 150, formatter]
+          - [link, lg, hd]
+          - [link, hd, fm]
+      - line: 4
+        say: A DEBUG message is <b>below</b> the INFO level, so it is dropped right away. Almost no cost.
+        do:
+          - [chip, r1, 40, 160, DEBUG raw payload]
+          - [cls, r1, dim]
+      - line: 5
+        say: An INFO message passes. A <b>LogRecord</b> is created with time, level, logger name, message and extra fields.
+        out: INFO app.llm call done latency_ms=820
+        do:
+          - [del, r1]
+          - [chip, r2, 40, 160, INFO call done +latency_ms]
+          - [cls, r2, ok]
+          - [link, r2, hd]
+      - line: 6
+        say: ERROR passes too. In production, a second handler might send errors to an alerting tool.
+        out: ERROR app.llm rate limited
+        do:
+          - [unlink, r2, hd]
+          - [del, r2]
+          - [chip, r3, 40, 160, ERROR rate limited]
+          - [cls, r3, err]
+          - [link, r3, hd]
+          - [box, al, 340, 250, "handler: alerts (ERROR+)"]
+          - [link, lg, al]
+behind:
+  text: |-
+    <p>Loggers form a <strong>tree</strong> based on their dotted names. <code>app.llm</code> is a child of <code>app</code>, which is a child of the <strong>root</strong> logger. A record first goes to its own logger's handlers, then <strong>propagates</strong> up to each parent's handlers.</p>
+    <p>That is why you usually configure handlers only on the root logger (once, at startup), and modules just call <code>getLogger(__name__)</code>. Libraries like httpx have their own loggers too, so you can quiet them: <code>logging.getLogger("httpx").setLevel(logging.WARNING)</code>.</p>
+  viz:
+    - name: The logger tree
+      code: |-
+        root = logging.getLogger()          # has the handlers
+        app = logging.getLogger("app")
+        llm = logging.getLogger("app.llm")
+        logging.getLogger("httpx").setLevel("WARNING")
+
+        llm.info("tokens used: 512")
+      steps:
+        - line: [1, 3]
+          say: Loggers are arranged by name. Only the root has handlers.
+          do:
+            - [box, root, 280, 40, root (handlers), 160]
+            - [box, app, 140, 150, app]
+            - [box, hx, 430, 150, httpx (WARNING)]
+            - [box, llm, 120, 260, app.llm]
+            - [link, app, root]
+            - [link, hx, root]
+            - [link, llm, app]
+        - line: 6
+          say: A record is made at <code>app.llm</code>. It has no handlers of its own...
+          do:
+            - [chip, r, 250, 266, "INFO tokens used: 512"]
+        - line: 6
+          say: ...so it propagates up to <code>app</code>, then to root, where the handler writes it.
+          out: "INFO app.llm tokens used: 512"
+          do:
+            - [link, llm, app, "", hl]
+            - [link, app, root, "", hl]
+            - [cls, root, ok]
+        - line: 4
+          say: httpx INFO logs are filtered at the <code>httpx</code> logger, keeping your output clean.
+          do:
+            - [cls, hx, dim]
+examples:
+  - title: JSON logs with the standard library
+    code: |-
+      import json, logging, sys, time
+
+      class JsonFormatter(logging.Formatter):
+          def format(self, record):
+              data = {
+                  "ts": round(record.created, 3),
+                  "level": record.levelname,
+                  "logger": record.name,
+                  "msg": record.getMessage(),
+              }
+              data.update(getattr(record, "fields", {}))
+              if record.exc_info:
+                  data["exc"] = self.formatException(record.exc_info)
+              return json.dumps(data)
+
+      handler = logging.StreamHandler(sys.stdout)
+      handler.setFormatter(JsonFormatter())
+      logging.basicConfig(level=logging.INFO, handlers=[handler])
+      log = logging.getLogger("app.llm")
+
+      start = time.perf_counter()
+      # ... call the model ...
+      log.info("llm_call", extra={"fields": {"model": "claude-haiku-5-5", "input_tokens": 812,
+                                             "output_tokens": 95, "latency_ms": 640, "request_id": "r-91"}})
+    out: '{"ts": 1764633600.123, "level": "INFO", "logger": "app.llm", "msg": "llm_call", "model": "claude-haiku-5-5", "input_tokens": 812, "output_tokens": 95, "latency_ms": 640, "request_id": "r-91"}'
+  - title: Structured logging with structlog
+    code: |-
+      import structlog
+
+      log = structlog.get_logger()
+      log = log.bind(request_id="r-91", user_id="u-7")      # attached to every later log
+
+      log.info("retrieval_done", docs=5, latency_ms=120)
+      log.info("llm_call", model="claude-sonnet-5-5", tokens=930)
+useCases:
+  - title: Cost tracking
+    text: Sum <code>input_tokens</code> and <code>output_tokens</code> per user or feature from structured logs.
+  - title: Debugging agents
+    text: Log each step (thought, tool, arguments, result) with a run ID to replay what happened.
+  - title: Latency monitoring
+    text: Chart p95 latency of model calls and alert when it jumps.
+pitfalls:
+  - bad: <code>print()</code> everywhere in a service.
+    good: <code>log = logging.getLogger(__name__)</code> and proper levels.
+  - bad: Logging the full prompt with user secrets or the API key.
+    good: Log IDs, sizes and metadata. Mask or hash sensitive text.
+exercises:
+  - title: Basic setup
+    level: Beginner
+    q: Configure logging to show time, level and logger name, and log one INFO and one WARNING message.
+    hint: <code>basicConfig(format="%(asctime)s %(levelname)s %(name)s %(message)s")</code>.
+    solution: |-
+      import logging
+
+      logging.basicConfig(level=logging.INFO,
+                          format="%(asctime)s %(levelname)s %(name)s %(message)s")
+      log = logging.getLogger("demo")
+      log.info("service started")
+      log.warning("cache is empty")
+  - title: Log a failure
+    level: Intermediate
+    q: Write a function that calls a function which may raise, logs the full traceback with context (the input size), and re-raises.
+    hint: <code>log.exception</code> inside <code>except</code>, then a bare <code>raise</code>.
+    solution: |-
+      import logging
+      log = logging.getLogger(__name__)
+
+      def safe_embed(texts, embed):
+          try:
+              return embed(texts)
+          except Exception:
+              log.exception("embed failed for %d texts", len(texts))
+              raise
+  - title: Timing decorator that logs
+    level: Advanced
+    q: Write a decorator <code>@log_latency</code> that logs a structured record with the function name, duration in ms, and whether it raised.
+    hint: Use <code>try/finally</code> and a flag.
+    solution: |-
+      import functools, logging, time
+      log = logging.getLogger("perf")
+
+      def log_latency(func):
+          @functools.wraps(func)
+          def wrapper(*args, **kwargs):
+              start, ok = time.perf_counter(), False
+              try:
+                  result = func(*args, **kwargs)
+                  ok = True
+                  return result
+              finally:
+                  log.info("latency", extra={"fields": {
+                      "fn": func.__name__, "ms": round((time.perf_counter() - start) * 1000), "ok": ok}})
+          return wrapper

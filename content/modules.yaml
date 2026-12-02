@@ -1,0 +1,21 @@
+modules:
+  - id: python-essentials
+    week: 1
+    title: Python Essentials for AI
+    live: true
+    blurb: "The Python that AI engineers write every day: data structures, async code, Pydantic models, FastAPI services, and the tools that keep them reliable."
+  - id: llm-fundamentals
+    week: 2
+    title: LLM Fundamentals
+    live: false
+    blurb: Tokens, embeddings, context windows, sampling, and how to call and evaluate large language models.
+  - id: genai
+    week: 3
+    title: Generative AI
+    live: false
+    blurb: Prompt design, retrieval-augmented generation, vector search, and structured outputs in real products.
+  - id: agentic-ai
+    week: 4
+    title: Agentic AI
+    live: false
+    blurb: Tool calling, planning loops, memory, multi-agent systems, and keeping agents safe in production.

@@ -1,0 +1,355 @@
+id: oop
+title: Classes and OOP
+summary: "Bundle data and behavior together: __init__, inheritance, properties, class and static methods, and dunder methods."
+minutes: 45
+idea: |-
+  <p>A <strong>class</strong> is a blueprint. An <strong>object</strong> (or instance) is one thing built from that blueprint. A class bundles data (<em>attributes</em>) and actions (<em>methods</em>) together.</p>
+  <ul>
+  <li><code>__init__</code> runs when you create an object. It sets the starting attributes on <code>self</code>.</li>
+  <li><code>self</code> is the object the method is working on. Python passes it in for you.</li>
+  <li><strong>Inheritance</strong> lets a class reuse another class: <code>class WebTool(Tool)</code>. <code>super()</code> calls the parent's version of a method.</li>
+  <li><code>@property</code> makes a method look like a plain attribute: <code>p.size</code> instead of <code>p.size()</code>.</li>
+  <li><code>@classmethod</code> gets the class (<code>cls</code>) instead of an object. It is often used for other ways to build an object, like <code>Config.from_file()</code>.</li>
+  <li><code>@staticmethod</code> gets neither. It is a plain function that lives inside the class for organization.</li>
+  <li><strong>Dunder methods</strong> (double underscore) like <code>__len__</code>, <code>__repr__</code> and <code>__add__</code> let your objects work with Python's built-in syntax.</li>
+  </ul>
+analogy: A class is a cookie cutter. Each cookie is an instance. Every cookie has the same shape (methods), but each can have its own toppings (attribute values).
+keyPoints:
+  - Attributes set on <code>self</code> belong to one object. Attributes set in the class body are shared by all objects.
+  - Python looks for an attribute on the object first, then the class, then parent classes, in MRO order.
+  - Prefer composition (an object holds another object) when "is a" does not really fit.
+viz:
+  - name: Class and instance
+    code: |-
+      class Agent:
+          def __init__(self, name, model):
+              self.name = name
+              self.model = model
+
+          def greet(self):
+              return f"I am {self.name}"
+
+      a = Agent("Ava", "small")
+      print(a.greet())
+    steps:
+      - line: [1, 7]
+        say: Running the <code>class</code> block creates a <b>class object</b>. Its methods are stored on it.
+        do:
+          - [frame, C, 30, 40, 250, 170, class Agent]
+          - [box, m1, 50, 85, __init__]
+          - [box, m2, 50, 145, greet]
+      - line: 9
+        say: Calling <code>Agent(...)</code> first creates a new, empty object.
+        do:
+          - [frame, I, 390, 40, 260, 170, instance]
+          - [note, e, 410, 90, (no attributes yet)]
+      - line: [2, 4]
+        say: Then <code>__init__</code> runs with <code>self</code> = the new object. It stores <code>name</code> and <code>model</code> on it.
+        hl: m1
+        do:
+          - [del, e]
+          - [box, at1, 410, 85, name = "Ava"]
+          - [box, at2, 410, 145, model = "small"]
+          - [link, I, C, its class]
+      - line: 9
+        say: The name <code>a</code> now points to the finished object.
+        do:
+          - [var, a, 470, 300, a]
+          - [link, a, I]
+      - line: 10
+        say: "<code>a.greet</code>: Python looks on the object first. Not there. Then it looks on the class and finds it."
+        hl: m2
+        do:
+          - [chip, lk, 300, 260, a.greet ?]
+      - line: 7
+        say: Python calls <code>Agent.greet(a)</code>. That is where <code>self</code> comes from.
+        out: I am Ava
+        do:
+          - [set, lk, {label: Agent.greet(a)}]
+          - [cls, lk, ok]
+  - name: Inheritance and super()
+    code: |-
+      class Tool:
+          def run(self):
+              return "base"
+
+      class WebTool(Tool):
+          def run(self):
+              return "web+" + super().run()
+
+      t = WebTool()
+      print(t.run())
+      print(WebTool.__mro__)
+    steps:
+      - line: [1, 7]
+        say: <code>WebTool</code> inherits from <code>Tool</code>, which inherits from <code>object</code>.
+        do:
+          - [box, o, 480, 40, object, 140]
+          - [box, T, 480, 140, Tool.run, 140]
+          - [box, W, 480, 240, WebTool.run, 140]
+          - [link, W, T, parent]
+          - [link, T, o, parent]
+      - line: 9
+        say: We make an instance.
+        do:
+          - [box, i, 120, 240, t (instance)]
+          - [link, i, W, class]
+      - line: 10
+        say: "Lookup order (the <b>MRO</b>): instance, then WebTool, then Tool, then object. <code>run</code> is found on WebTool first."
+        hl: W
+      - line: 7
+        say: <code>super().run()</code> means "the next class in the MRO". That is Tool.
+        hl: T
+        do:
+          - [chip, s, 300, 180, super()]
+          - [link, W, T, "", hl]
+      - line: 10
+        say: The results join together.
+        out: web+base
+        do:
+          - [cls, T W, ok]
+      - line: 11
+        say: You can always print the MRO to see the order.
+        out: (<class 'WebTool'>, <class 'Tool'>, <class 'object'>)
+  - name: property, classmethod, staticmethod
+    code: |-
+      class Prompt:
+          def __init__(self, text):
+              self._text = text
+          @property
+          def size(self):
+              return len(self._text)
+          @classmethod
+          def blank(cls):
+              return cls("")
+          @staticmethod
+          def clean(s):
+              return s.strip()
+    steps:
+      - line: [1, 12]
+        say: Three kinds of methods. The difference is <b>what Python passes in automatically</b>.
+        do:
+          - [box, p, 40, 60, size  (property), 190]
+          - [box, c, 40, 170, blank  (classmethod), 190]
+          - [box, s, 40, 280, clean  (staticmethod), 190]
+      - line: [4, 6]
+        say: <code>p.size</code> has no brackets but still runs code. Python passes the <b>object</b> as <code>self</code>.
+        hl: p
+        do:
+          - [chip, cs, 300, 66, self = the object]
+          - [link, cs, p]
+          - [note, n1, 300, 110, "used like data: p.size"]
+      - line: [7, 9]
+        say: A classmethod gets the <b>class</b> as <code>cls</code>. Great for other ways to build an object. Subclasses get their own class passed in.
+        hl: c
+        do:
+          - [chip, cc, 300, 176, cls = Prompt]
+          - [link, cc, c]
+          - [note, n2, 300, 220, Prompt.blank() returns a new Prompt]
+      - line: [10, 12]
+        say: A staticmethod gets <b>nothing extra</b>. It is a normal function kept inside the class.
+        hl: s
+        do:
+          - [chip, ss, 300, 286, nothing passed]
+          - [cls, ss, warn]
+          - [link, ss, s]
+          - [note, n3, 300, 330, Prompt.clean("  hi ")]
+behind:
+  text: |-
+    <p>Python's syntax is a set of calls to dunder methods. <code>len(x)</code> runs <code>x.__len__()</code>. <code>a + b</code> runs <code>a.__add__(b)</code>. <code>print(x)</code> uses <code>x.__str__()</code> (or <code>__repr__</code>). <code>x[0]</code> runs <code>x.__getitem__(0)</code>.</p>
+    <p>So when you write these methods in your class, your objects work with normal Python syntax. Libraries do this all the time: LangChain lets you chain steps with <code>|</code> by defining <code>__or__</code>.</p>
+    <p>Attribute lookup goes: the object's own <code>__dict__</code>, then its class, then each parent in <strong>MRO</strong> order (computed with an algorithm called C3 linearization).</p>
+  viz:
+    - name: Operators call dunder methods
+      code: |-
+        class Msgs:
+            def __init__(self, items):
+                self.items = items
+            def __len__(self):
+                return len(self.items)
+            def __add__(self, other):
+                return Msgs(self.items + other.items)
+
+        m = Msgs(["a"]) + Msgs(["b"])
+        print(len(m))
+      steps:
+        - line: 9
+          say: Two objects are created first.
+          do:
+            - [box, x, 40, 60, 'Msgs(["a"])']
+            - [box, y, 260, 60, 'Msgs(["b"])']
+        - line: 9
+          say: The <code>+</code> sign is translated into a method call on the left object.
+          do:
+            - [chip, op, 190, 140, x + y  →  x.__add__(y)]
+        - line: 7
+          say: <code>__add__</code> builds and returns a new <code>Msgs</code> with both lists joined.
+          hl: op
+          do:
+            - [box, z, 150, 220, 'Msgs(["a", "b"])']
+            - [link, op, z]
+            - [var, m, 40, 226, m]
+            - [link, m, z]
+        - line: 10
+          say: <code>len(m)</code> becomes <code>m.__len__()</code>, which returns 2.
+          out: "2"
+          do:
+            - [chip, ln, 380, 226, len(m)  →  m.__len__()]
+            - [link, ln, z]
+            - [cls, z, ok]
+examples:
+  - title: A small LLM client class
+    code: |-
+      class LLMClient:
+          default_model = "small"          # class attribute, shared
+
+          def __init__(self, api_key: str, model: str | None = None):
+              self._api_key = api_key       # leading _ means "internal"
+              self.model = model or self.default_model
+              self.calls = 0
+
+          def complete(self, prompt: str) -> str:
+              self.calls += 1
+              return f"[{self.model}] reply to: {prompt}"
+
+          @property
+          def masked_key(self) -> str:
+              return self._api_key[:4] + "****"
+
+          @classmethod
+          def from_env(cls):
+              import os
+              return cls(os.environ.get("API_KEY", "test-key"))
+
+          def __repr__(self):
+              return f"LLMClient(model={self.model!r}, calls={self.calls})"
+
+      c = LLMClient.from_env()
+      c.complete("hi")
+      print(c, c.masked_key)
+    out: LLMClient(model='small', calls=1) test****
+  - title: Inheritance for tools
+    text: A base class defines the shape. Each tool fills in <code>run</code>.
+    code: |-
+      class Tool:
+          name = "tool"
+          def run(self, query: str) -> str:
+              raise NotImplementedError
+
+      class Search(Tool):
+          name = "search"
+          def run(self, query):
+              return f"results for {query!r}"
+
+      class Calculator(Tool):
+          name = "calc"
+          def run(self, query):
+              return str(eval(query, {"__builtins__": {}}))  # demo only
+
+      for tool in [Search(), Calculator()]:
+          print(tool.name, "->", tool.run("2+3"))
+    out: |-
+      search -> results for '2+3'
+      calc -> 5
+  - title: Making objects behave like containers
+    code: |-
+      class Conversation:
+          def __init__(self):
+              self._msgs = []
+          def add(self, role, text):
+              self._msgs.append((role, text))
+              return self                  # allows chaining
+          def __len__(self):
+              return len(self._msgs)
+          def __iter__(self):
+              return iter(self._msgs)
+          def __getitem__(self, i):
+              return self._msgs[i]
+
+      c = Conversation().add("user", "hi").add("assistant", "hello")
+      print(len(c), c[-1])
+      for role, text in c:
+          print(role, text)
+    out: |-
+      2 ('assistant', 'hello')
+      user hi
+      assistant hello
+useCases:
+  - title: Model clients
+    text: SDKs like <code>Anthropic()</code> and <code>OpenAI()</code> are classes that hold your key, config and connection.
+  - title: Agent tools
+    text: A base <code>Tool</code> class with a <code>run</code> method lets an agent treat every tool the same way.
+  - title: Alternative constructors
+    text: <code>Settings.from_env()</code> or <code>Index.from_documents(docs)</code> are classmethods.
+  - title: Readable debugging
+    text: A good <code>__repr__</code> makes logs show <code>Message(role="user")</code> instead of a memory address.
+pitfalls:
+  - bad: A mutable class attribute like <code>history = []</code> in the class body. Every instance shares it.
+    good: "Create it in <code>__init__</code>: <code>self.history = []</code>."
+  - bad: Deep inheritance trees five levels deep.
+    good: "Keep hierarchies shallow. Use composition: <code>self.client = LLMClient()</code>."
+exercises:
+  - title: Token counter class
+    level: Beginner
+    q: Write a class <code>Budget</code> with a <code>limit</code>, a method <code>spend(n)</code> that adds tokens used, and a property <code>remaining</code>.
+    hint: Store <code>self.used = 0</code> in <code>__init__</code>.
+    solution: |-
+      class Budget:
+          def __init__(self, limit):
+              self.limit = limit
+              self.used = 0
+          def spend(self, n):
+              self.used += n
+          @property
+          def remaining(self):
+              return self.limit - self.used
+
+      b = Budget(1000); b.spend(250)
+      print(b.remaining)
+    out: "750"
+  - title: Validation in a property setter
+    level: Intermediate
+    q: Add a <code>temperature</code> property to a class. Its setter must raise <code>ValueError</code> if the value is outside 0 to 2.
+    hint: Use <code>@temperature.setter</code> and store the real value in <code>self._temperature</code>.
+    solution: |-
+      class Settings:
+          def __init__(self, temperature=0.7):
+              self.temperature = temperature   # goes through the setter
+
+          @property
+          def temperature(self):
+              return self._temperature
+
+          @temperature.setter
+          def temperature(self, value):
+              if not 0 <= value <= 2:
+                  raise ValueError("temperature must be between 0 and 2")
+              self._temperature = value
+
+      s = Settings()
+      s.temperature = 1.2
+      print(s.temperature)
+    out: "1.2"
+  - title: Diamond MRO
+    level: Advanced
+    q: Classes <code>B(A)</code> and <code>C(A)</code> each override <code>hello()</code> and call <code>super().hello()</code>. <code>D(B, C)</code> calls it too. What is printed by <code>D().hello()</code>, and why?
+    hint: Print <code>D.__mro__</code>. <code>super()</code> follows the MRO of the actual object, not the parent of the class where the code is written.
+    solution: |-
+      class A:
+          def hello(self): print("A")
+      class B(A):
+          def hello(self): print("B"); super().hello()
+      class C(A):
+          def hello(self): print("C"); super().hello()
+      class D(B, C):
+          def hello(self): print("D"); super().hello()
+
+      D().hello()          # D B C A
+      print([k.__name__ for k in D.__mro__])
+      # B's super() is C here, because the MRO of D is D, B, C, A, object.
+    out: |-
+      D
+      B
+      C
+      A
+      ['D', 'B', 'C', 'A', 'object']

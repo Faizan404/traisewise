@@ -1,0 +1,312 @@
+id: errors
+title: Error handling
+summary: Catch failures, clean up safely, define your own errors, and re-raise with context.
+minutes: 30
+idea: |-
+  <p>Things go wrong all the time in AI apps: the network drops, the API rate-limits you, the model returns broken JSON. <strong>Exceptions</strong> are how Python reports these problems. Error handling is how you respond.</p>
+  <ul>
+  <li><code>try</code>: the code that might fail.</li>
+  <li><code>except SomeError</code>: what to do if that error happens.</li>
+  <li><code>else</code>: runs only if nothing failed.</li>
+  <li><code>finally</code>: <strong>always</strong> runs, error or not. Good for cleanup.</li>
+  <li><code>raise</code>: create an error yourself. <code>raise</code> alone inside <code>except</code> re-raises the same error.</li>
+  <li><code>raise NewError(...) from e</code>: wrap a low-level error in a clearer one, but keep the original as the cause.</li>
+  </ul>
+  <p>Custom exceptions are just classes that inherit from <code>Exception</code>. They let callers catch <em>your</em> errors precisely.</p>
+analogy: An exception is a fire alarm. It rings in one room and moves up floor by floor until someone (an <code>except</code>) handles it. <code>finally</code> is the rule that the lights get turned off no matter what happened.
+keyPoints:
+  - Catch the most specific error you can. Avoid bare <code>except:</code>.
+  - Never silently ignore errors. At least log them.
+  - Errors you cannot handle should go up to a layer that can.
+viz:
+  - name: Success path
+    code: |-
+      try:
+          data = call_api()
+      except TimeoutError:
+          data = load_cache()
+      else:
+          log("fresh data")
+      finally:
+          close_conn()
+      print("done")
+    steps:
+      - line: 1
+        say: Python enters the <code>try</code> block.
+        do:
+          - [box, t, 60, 30, "try: call_api()", 240]
+          - [box, e, 60, 105, except TimeoutError, 240]
+          - [box, el, 60, 180, "else: log(...)", 240]
+          - [box, f, 60, 255, "finally: close_conn()", 240]
+          - [box, n, 60, 330, print("done"), 240]
+          - [cls, t, hl]
+      - line: 2
+        say: The call works. No exception.
+        do:
+          - [cls, t, ok]
+          - [note, nt, 330, 40, returned data]
+      - line: 3
+        say: Since nothing failed, <code>except</code> is skipped.
+        do:
+          - [cls, e, dim]
+      - line: [5, 6]
+        say: <code>else</code> runs only when <code>try</code> succeeded.
+        do:
+          - [cls, el, ok]
+          - [link, t, el, "", ok]
+      - line: [7, 8]
+        say: <code>finally</code> runs. It always does.
+        do:
+          - [cls, f, ok]
+          - [link, el, f, "", ok]
+      - line: 9
+        say: The program continues normally.
+        out: done
+        do:
+          - [link, f, n, "", ok]
+  - name: Failure path
+    code: |-
+      try:
+          data = call_api()
+      except TimeoutError:
+          data = load_cache()
+      else:
+          log("fresh data")
+      finally:
+          close_conn()
+      print("done")
+    steps:
+      - line: 1
+        say: Python enters <code>try</code>.
+        do:
+          - [box, t, 60, 30, "try: call_api()", 240]
+          - [box, e, 60, 105, except TimeoutError, 240]
+          - [box, el, 60, 180, "else: log(...)", 240]
+          - [box, f, 60, 255, "finally: close_conn()", 240]
+          - [box, n, 60, 330, print("done"), 240]
+          - [cls, t, hl]
+      - line: 2
+        say: The API is too slow. <code>TimeoutError</code> is raised. The rest of the <code>try</code> block is skipped.
+        do:
+          - [cls, t, err]
+          - [chip, x, 340, 36, TimeoutError]
+      - line: [3, 4]
+        say: Python checks each <code>except</code> in order. The type matches, so this block runs and uses the cache.
+        do:
+          - [move, x, 340, 111]
+          - [cls, e, ok]
+          - [link, t, e, caught, err]
+      - line: 5
+        say: <code>else</code> is skipped because there was an error.
+        do:
+          - [cls, el, dim]
+          - [del, x]
+      - line: [7, 8]
+        say: <code>finally</code> still runs. The connection is always closed.
+        do:
+          - [cls, f, ok]
+          - [link, e, f, "", ok]
+      - line: 9
+        say: The error was handled, so the program continues.
+        out: done
+        do:
+          - [link, f, n, "", ok]
+  - name: Custom error and raise from
+    code: |-
+      class LLMOutputError(Exception):
+          pass
+
+      def parse(text):
+          try:
+              return json.loads(text)
+          except json.JSONDecodeError as e:
+              raise LLMOutputError("model returned bad JSON") from e
+
+      parse("{oops")
+    steps:
+      - line: 10
+        say: We call <code>parse</code> with broken model output.
+        do:
+          - [box, m, 60, 330, module, 300]
+          - [box, p, 60, 250, parse(), 300]
+          - [box, j, 60, 170, json.loads(), 300]
+      - line: 6
+        say: Deep inside, <code>json.loads</code> raises a low-level <code>JSONDecodeError</code>.
+        do:
+          - [cls, j, err]
+          - [chip, e1, 400, 176, JSONDecodeError]
+      - line: 7
+        say: The error moves up to <code>parse</code>, where it is caught and named <code>e</code>.
+        do:
+          - [del, j]
+          - [move, e1, 400, 256]
+      - line: 8
+        say: We raise a clearer error. <code>from e</code> attaches the original as <code>__cause__</code>, so nothing is lost.
+        do:
+          - [chip, e2, 400, 200, LLMOutputError]
+          - [cls, e2, err]
+          - [link, e2, e1, __cause__]
+      - line: 10
+        say: Callers can now catch <code>LLMOutputError</code> and retry the request. The traceback shows both errors.
+        out: |-
+          LLMOutputError: model returned bad JSON
+          (caused by JSONDecodeError: Expecting property name...)
+        do:
+          - [del, p]
+          - [move, e2, 400, 336]
+          - [move, e1, 400, 380]
+behind:
+  text: |-
+    <p>When an exception is raised, Python stops the current line and starts <strong>unwinding the call stack</strong>. It checks the current frame for a matching <code>except</code>. If there is none, it removes that frame and checks the one below. On the way, every <code>finally</code> block runs.</p>
+    <p>If no frame handles it, the program stops and prints a <strong>traceback</strong>: the list of frames the error passed through, newest last.</p>
+    <p>Exceptions are classes in a tree. <code>except Exception</code> catches almost everything, because most errors inherit from it. <code>KeyboardInterrupt</code> and <code>SystemExit</code> do not, so Ctrl+C still works.</p>
+  viz:
+    - name: Unwinding the stack
+      code: |-
+        def fetch():
+            raise ConnectionError("down")
+
+        def answer():
+            try:
+                return fetch()
+            finally:
+                print("cleanup")
+
+        def main():
+            try:
+                answer()
+            except ConnectionError:
+                print("use fallback")
+      steps:
+        - line: 12
+          say: "Three frames are on the stack: <code>main</code> called <code>answer</code>, which called <code>fetch</code>."
+          do:
+            - [box, m, 60, 320, main()  has except ConnectionError, 360]
+            - [box, a, 60, 240, answer()  has finally, 360]
+            - [box, f, 60, 160, fetch(), 360]
+        - line: 2
+          say: <code>fetch</code> raises. It has no handler, so its frame is thrown away.
+          do:
+            - [cls, f, err]
+            - [chip, x, 460, 166, ConnectionError]
+        - line: [7, 8]
+          say: The error reaches <code>answer</code>. No <code>except</code> here, but <code>finally</code> runs before leaving.
+          out: cleanup
+          do:
+            - [del, f]
+            - [move, x, 460, 246]
+            - [cls, a, warn]
+        - line: [13, 14]
+          say: <code>answer</code> is removed too. <code>main</code> has a matching <code>except</code>, so the error stops here.
+          out: use fallback
+          do:
+            - [del, a]
+            - [move, x, 460, 326]
+            - [cls, m, ok]
+            - [cls, x, ok]
+examples:
+  - title: A clean error hierarchy for an AI client
+    code: |-
+      class LLMError(Exception):
+          """Base error for our LLM layer."""
+
+      class RateLimitError(LLMError):
+          def __init__(self, retry_after: float):
+              super().__init__(f"rate limited, retry after {retry_after}s")
+              self.retry_after = retry_after
+
+      class InvalidResponseError(LLMError):
+          pass
+
+      try:
+          raise RateLimitError(2.5)
+      except RateLimitError as e:
+          print("wait", e.retry_after)
+      except LLMError as e:          # any other error from our layer
+          print("failed:", e)
+    out: wait 2.5
+  - title: Re-raise after logging
+    text: Sometimes you want to record an error but still let it go up.
+    code: |-
+      import logging
+      log = logging.getLogger(__name__)
+
+      def embed(texts):
+          try:
+              return call_embedding_api(texts)
+          except Exception:
+              log.exception("embedding failed for %d texts", len(texts))
+              raise     # same error, same traceback
+  - title: Handle many results without stopping
+    code: |-
+      results, errors = [], []
+      for doc in ["ok", "bad", "ok"]:
+          try:
+              if doc == "bad":
+                  raise ValueError(f"cannot parse {doc!r}")
+              results.append(doc.upper())
+          except ValueError as e:
+              errors.append(str(e))
+      print(results, errors)
+    out: "['OK', 'OK'] [\"cannot parse 'bad'\"]"
+useCases:
+  - title: Retry on rate limits
+    text: Catch <code>RateLimitError</code>, wait, and try again. Let other errors fail fast.
+  - title: Bad model output
+    text: Wrap JSON or validation errors in your own <code>OutputParseError</code> so the agent can ask the model to fix it.
+  - title: Fallback models
+    text: If the main model times out, catch it and call a cheaper backup model.
+  - title: Batch jobs
+    text: One failed document should not crash a run of 10,000. Catch, record, continue.
+pitfalls:
+  - bad: "<code>except: pass</code>. It hides every bug, even typos and Ctrl+C."
+    good: "Catch specific types and log: <code>except ValueError as e: log.warning(...)</code>."
+  - bad: <code>raise NewError(str(e))</code> loses the original traceback.
+    good: <code>raise NewError("clear message") from e</code>
+exercises:
+  - title: Safe division
+    level: Beginner
+    q: Write <code>safe_div(a, b)</code> that returns <code>None</code> and prints a message when <code>b</code> is 0.
+    hint: Catch <code>ZeroDivisionError</code>.
+    solution: |-
+      def safe_div(a, b):
+          try:
+              return a / b
+          except ZeroDivisionError:
+              print("cannot divide by zero")
+              return None
+
+      print(safe_div(6, 3), safe_div(1, 0))
+    out: |-
+      cannot divide by zero
+      2.0 None
+  - title: Parse model JSON
+    level: Intermediate
+    q: Write <code>parse_json(text)</code> that returns a dict, or raises your own <code>ParseError</code> (chained with <code>from</code>) if the JSON is invalid.
+    hint: Catch <code>json.JSONDecodeError</code>.
+    solution: |-
+      import json
+
+      class ParseError(Exception):
+          pass
+
+      def parse_json(text):
+          try:
+              return json.loads(text)
+          except json.JSONDecodeError as e:
+              raise ParseError(f"invalid JSON from model: {text[:30]!r}") from e
+  - title: finally and return
+    level: Advanced
+    q: 'What does <code>f()</code> return? <code>def f():<br>&nbsp;&nbsp;try: return "try"<br>&nbsp;&nbsp;finally: return "finally"</code>. Why is this a bad idea?'
+    hint: A <code>return</code> in <code>finally</code> replaces any earlier return, and even swallows exceptions.
+    solution: |-
+      def f():
+          try:
+              return "try"
+          finally:
+              return "finally"
+
+      print(f())   # "finally"
+      # finally always runs last, and its return overrides the try's return.
+      # It would also silently swallow an exception raised in try. Avoid it.
+    out: finally

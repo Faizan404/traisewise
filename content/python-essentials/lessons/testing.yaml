@@ -1,0 +1,267 @@
+id: testing
+title: Testing with pytest and mocks
+summary: Test AI code quickly and cheaply by replacing real model calls with fakes.
+minutes: 35
+idea: |-
+  <p>Tests are small programs that check your code does what you expect. <strong>pytest</strong> is the standard tool: any function named <code>test_*</code> is a test, and you check results with a plain <code>assert</code>.</p>
+  <ul>
+  <li><strong>Fixtures</strong>: functions marked <code>@pytest.fixture</code> that prepare things tests need (a client, sample data, a temp folder). A test asks for one just by naming it as an argument.</li>
+  <li><strong>Mocking</strong> (<code>unittest.mock</code>): replace a real dependency, like an LLM call, with a fake that returns what you choose. Tests become fast, free and repeatable.</li>
+  <li><strong>pytest-asyncio</strong>: lets you write <code>async def</code> tests with <code>@pytest.mark.asyncio</code>.</li>
+  <li><strong>parametrize</strong>: run the same test with many inputs.</li>
+  </ul>
+  <p>For LLM apps, test <em>your</em> logic (prompt building, parsing, retries, tool dispatch) with mocked model calls. Test model <em>quality</em> separately with evals.</p>
+analogy: A mock is a stunt double. For the dangerous or expensive scene (a real API call), you swap in a double who does exactly what the script says, every time.
+keyPoints:
+  - 'Mock where the name is <b>used</b>, not where it is defined: <code>patch("myapp.agent.call_llm")</code>.'
+  - Prefer passing dependencies in (a client argument) so tests can pass a fake without patching.
+  - Use <code>AsyncMock</code> for async functions.
+viz:
+  - name: Mocking the LLM call
+    code: |-
+      # app.py
+      def classify(text):
+          reply = call_llm(f"Label: {text}")
+          return reply.strip().lower()
+
+      # test_app.py
+      def test_classify(mocker):
+          mocker.patch("app.call_llm", return_value=" SPAM\n")
+          assert classify("win money") == "spam"
+    steps:
+      - line: [2, 4]
+        say: "Normally <code>classify</code> calls the real model: slow, costs money, and the answer can change."
+        do:
+          - [box, cl, 40, 60, classify()]
+          - [box, real, 400, 60, real call_llm → API ($)]
+          - [link, cl, real, calls]
+      - line: 8
+        say: In the test, <code>patch</code> swaps the name <code>app.call_llm</code> for a mock that returns <code>" SPAM\n"</code>.
+        do:
+          - [unlink, cl, real]
+          - [cls, real, dim]
+          - [box, mock, 400, 160, Mock → " SPAM\n"]
+          - [cls, mock, warn]
+          - [link, cl, mock, calls (patched), hl]
+      - line: 9
+        say: Your code runs as normal. The mock answers instantly, the same way every time.
+        do:
+          - [chip, r, 40, 170, '" SPAM\n"']
+      - line: 4
+        say: 'We are testing <b>our</b> logic: strip and lowercase. It returns "spam", so the test passes.'
+        do:
+          - [set, r, {label: '"spam"'}]
+          - [cls, r, ok]
+          - [box, pass, 40, 280, PASSED in 0.01 s]
+          - [cls, pass, ok]
+      - line: 9
+        say: You can also check <b>how</b> it was called, for example that the prompt contained the text.
+        do:
+          - [
+              note,
+              n,
+              300,
+              280,
+              'mock.assert_called_once()
+
+                "win money" in mock.call_args.args[0]'
+            ]
+  - name: How fixtures work
+    code: |-
+      @pytest.fixture
+      def fake_llm():
+          llm = FakeLLM(replies=["hi"])
+          yield llm
+          llm.close()
+
+      def test_greet(fake_llm):
+          assert greet(fake_llm) == "hi"
+    steps:
+      - line: 7
+        say: pytest finds <code>test_greet</code> and sees it needs an argument called <code>fake_llm</code>.
+        do:
+          - [box, t, 40, 60, test_greet(fake_llm)]
+          - [box, f, 360, 60, fixture fake_llm()]
+      - line: [2, 4]
+        say: It runs the fixture up to <code>yield</code>. The yielded value is passed to the test.
+        do:
+          - [link, f, t, injects FakeLLM]
+          - [cls, f, ok]
+      - line: 8
+        say: The test runs with the fake.
+        do:
+          - [chip, p, 40, 160, PASSED]
+          - [cls, p, ok]
+      - line: 5
+        say: After the test, pytest resumes the fixture after <code>yield</code> to clean up, even if the test failed.
+        do:
+          - [note, n, 360, 160, "teardown: llm.close()"]
+          - [cls, n, ok]
+behind:
+  text: |-
+    <p><code>patch("app.call_llm")</code> works by temporarily <strong>replacing an attribute</strong>: it sets <code>app.call_llm = MagicMock()</code>, and puts the original back when the test ends.</p>
+    <p>That is why the target string matters. If <code>app.py</code> did <code>from llm import call_llm</code>, then <code>app</code> has its <em>own</em> name <code>call_llm</code>. Patching <code>llm.call_llm</code> changes the name in the <code>llm</code> module, but <code>app</code> still points to the real function. You must patch <code>app.call_llm</code>, where it is looked up.</p>
+  viz:
+    - name: Patch where it is used
+      code: |-
+        # app.py
+        from llm import call_llm
+
+        # wrong
+        patch("llm.call_llm")
+        # right
+        patch("app.call_llm")
+      steps:
+        - line: 2
+          say: After the import, both modules have a name that points to the real function.
+          do:
+            - [frame, L, 30, 40, 250, 100, module llm]
+            - [var, ln, 50, 85, call_llm]
+            - [frame, A, 30, 200, 250, 100, module app]
+            - [var, an, 50, 245, call_llm]
+            - [box, real, 420, 140, real function]
+            - [link, ln, real]
+            - [link, an, real]
+        - line: 5
+          say: Patching <code>llm.call_llm</code> only changes the name inside <code>llm</code>. <code>app</code> still calls the real one. The test hits the API.
+          do:
+            - [box, m1, 420, 50, Mock]
+            - [unlink, ln, real]
+            - [link, ln, m1]
+            - [cls, an, err]
+        - line: 7
+          say: Patching <code>app.call_llm</code> changes the name your code actually uses. Correct.
+          do:
+            - [unlink, ln, m1]
+            - [link, ln, real]
+            - [del, m1]
+            - [box, m2, 420, 250, Mock]
+            - [unlink, an, real]
+            - [link, an, m2, "", ok]
+            - [cls, an, ok]
+examples:
+  - title: Testing an async RAG function
+    file: test_rag.py
+    code: |-
+      import pytest
+      from unittest.mock import AsyncMock
+      from app.rag import answer_question
+
+      @pytest.fixture
+      def retriever():
+          r = AsyncMock()
+          r.search.return_value = [{"id": "d1", "text": "Refunds take 5 days."}]
+          return r
+
+      @pytest.fixture
+      def llm():
+          m = AsyncMock()
+          m.complete.return_value = "Refunds take 5 days [d1]."
+          return m
+
+      @pytest.mark.asyncio
+      async def test_answer_uses_context(retriever, llm):
+          result = await answer_question("How long do refunds take?", retriever=retriever, llm=llm)
+
+          assert "[d1]" in result.text
+          retriever.search.assert_awaited_once()
+          prompt = llm.complete.await_args.args[0]
+          assert "Refunds take 5 days." in prompt          # context made it into the prompt
+
+      @pytest.mark.asyncio
+      async def test_no_docs_means_no_llm_call(retriever, llm):
+          retriever.search.return_value = []
+          result = await answer_question("Unknown?", retriever=retriever, llm=llm)
+          assert result.text == "I don't know."
+          llm.complete.assert_not_awaited()
+  - title: Parametrize and test failures
+    code: |-
+      import pytest
+      from app.parse import parse_score, ParseError
+
+      @pytest.mark.parametrize("text,expected", [
+          ("Score: 8/10", 8),
+          ("score:10/10", 10),
+          ("SCORE: 0/10", 0),
+      ])
+      def test_parse_score(text, expected):
+          assert parse_score(text) == expected
+
+      def test_parse_score_rejects_garbage():
+          with pytest.raises(ParseError):
+              parse_score("I cannot rate this")
+  - title: Simulating a flaky API
+    code: |-
+      from unittest.mock import Mock
+
+      def test_retry_recovers():
+          api = Mock(side_effect=[TimeoutError, TimeoutError, "ok"])   # fail, fail, succeed
+          assert call_with_retry(api, attempts=3) == "ok"
+          assert api.call_count == 3
+useCases:
+  - title: CI without API keys
+    text: Mocked tests run on every pull request in seconds, with no cost and no secrets.
+  - title: Error paths
+    text: Use <code>side_effect</code> to simulate rate limits, timeouts and bad JSON that are hard to trigger for real.
+  - title: Prompt regressions
+    text: Assert the prompt contains the right context and instructions after a refactor.
+  - title: Tool dispatch
+    text: Check the agent calls the right tool with validated arguments for a given model reply.
+pitfalls:
+  - bad: Tests that call the real model and fail randomly.
+    good: Mock model calls in unit tests. Keep real calls for a small, separate eval or integration suite.
+  - bad: Mocking so much that the test only checks the mock.
+    good: Mock the boundary (network). Run all your own logic for real.
+exercises:
+  - title: First test
+    level: Beginner
+    q: Write <code>count_tokens(text)</code> that returns the number of words, and two pytest tests for it, including an empty string.
+    hint: Use plain <code>assert</code>. Run with <code>pytest -q</code>.
+    solution: |-
+      def count_tokens(text: str) -> int:
+          return len(text.split())
+
+      def test_counts_words():
+          assert count_tokens("hello big world") == 3
+
+      def test_empty():
+          assert count_tokens("") == 0
+  - title: Mock and inspect
+    level: Intermediate
+    q: <code>summarize(text, client)</code> calls <code>client.complete(prompt)</code>. Test that the prompt starts with "Summarize:" and the result is returned unchanged.
+    hint: Pass a <code>Mock()</code> as the client and read <code>client.complete.call_args</code>.
+    solution: |-
+      from unittest.mock import Mock
+
+      def summarize(text, client):
+          return client.complete(f"Summarize: {text}")
+
+      def test_summarize():
+          client = Mock()
+          client.complete.return_value = "short"
+          assert summarize("long text", client) == "short"
+          prompt = client.complete.call_args.args[0]
+          assert prompt.startswith("Summarize:")
+  - title: Async retry test
+    level: Advanced
+    q: Test an async <code>fetch_with_retry(api)</code> that retries on <code>TimeoutError</code> up to 3 times. Use <code>AsyncMock</code> with a <code>side_effect</code> list, and patch <code>asyncio.sleep</code> so the test is instant.
+    hint: <code>mocker.patch("app.asyncio.sleep", new=AsyncMock())</code> or <code>monkeypatch</code>.
+    solution: |-
+      import asyncio, pytest
+      from unittest.mock import AsyncMock
+
+      async def fetch_with_retry(api, attempts=3):
+          for i in range(attempts):
+              try:
+                  return await api()
+              except TimeoutError:
+                  if i == attempts - 1:
+                      raise
+                  await asyncio.sleep(2 ** i)
+
+      @pytest.mark.asyncio
+      async def test_retries(monkeypatch):
+          monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+          api = AsyncMock(side_effect=[TimeoutError, "ok"])
+          assert await fetch_with_retry(api) == "ok"
+          assert api.await_count == 2

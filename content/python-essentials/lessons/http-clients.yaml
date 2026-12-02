@@ -1,0 +1,194 @@
+id: http-clients
+title: "HTTP clients: httpx and requests"
+summary: "Call external APIs correctly: reuse connections, set timeouts, and handle status codes."
+minutes: 25
+idea: |-
+  <p>Every model provider, vector database and web tool is an HTTP API. Even when you use an SDK, it uses an HTTP client underneath (the Anthropic and OpenAI SDKs use <code>httpx</code>).</p>
+  <ul>
+  <li><strong>requests</strong>: simple and very popular, but <em>blocking only</em>.</li>
+  <li><strong>httpx</strong>: almost the same API as requests, plus async support (<code>httpx.AsyncClient</code>), HTTP/2 and better timeout control. Use it for async AI code.</li>
+  </ul>
+  <p>Three habits make HTTP code reliable:</p>
+  <ul>
+  <li><strong>Reuse a client</strong>: <code>with httpx.Client() as client:</code> keeps connections open between requests. This is much faster than making a new connection each time.</li>
+  <li><strong>Always set a timeout</strong>. Without one, a stuck server can hang your program forever.</li>
+  <li><strong>Check the status</strong>: <code>response.raise_for_status()</code> turns 4xx and 5xx responses into exceptions.</li>
+  </ul>
+analogy: Opening a new connection for every request is like dialing a phone number, waiting for the line, saying one sentence, and hanging up, again and again. A shared client keeps the line open.
+keyPoints:
+  - 2xx means success, 4xx means your request is wrong (do not retry, except 429), 5xx means the server failed (retry may help).
+  - Send JSON with <code>json=payload</code>. The client sets headers and encodes it for you.
+  - Pass secrets in headers, never in the URL, so they do not end up in logs.
+viz:
+  - name: New connection vs reused client
+    code: |-
+      # slow: new connection every time
+      for url in urls:
+          httpx.get(url)
+
+      # fast: one client, pooled connections
+      with httpx.Client() as client:
+          for url in urls:
+              client.get(url)
+    steps:
+      - line: [2, 3]
+        say: Each call without a client does a TCP handshake and a TLS (HTTPS) handshake before sending anything.
+        do:
+          - [note, ax, 30, 20, time →]
+          - [note, tk0, 102, 20, 0ms]
+          - [note, tk1, 272, 20, 100ms]
+          - [note, tk2, 442, 20, 200ms]
+          - [note, tk3, 612, 20, 300ms]
+          - [note, r0, 30, 70, call 1]
+          - [note, r1, 30, 130, call 2]
+          - [box, h1, 110, 60, connect+TLS, 164]
+          - [box, q1, 280, 60, request, 90]
+      - line: 3
+        say: The second call pays the setup cost <b>again</b>.
+        do:
+          - [cls, h1, warn]
+          - [box, h2, 382, 120, connect+TLS, 164]
+          - [cls, h2, warn]
+          - [box, q2, 552, 120, request, 90]
+      - line: [6, 8]
+        say: With a shared client, the first call opens the connection and puts it in a <b>pool</b>...
+        do:
+          - [note, r2, 30, 210, client 1]
+          - [note, r3, 30, 270, client 2]
+          - [box, h3, 110, 200, connect+TLS, 164]
+          - [cls, h3, warn]
+          - [box, q3, 280, 200, request, 90]
+      - line: 8
+        say: ...and the next call reuses it. No handshake. Over hundreds of calls this saves a lot of time.
+        do:
+          - [box, q4, 382, 260, request, 90]
+          - [cls, q3 q4, ok]
+behind:
+  text: |-
+    <p>An HTTP request is plain text sent over a connection: a <strong>method</strong> (GET, POST), a <strong>path</strong>, <strong>headers</strong> (like <code>Authorization</code> and <code>Content-Type</code>), and an optional <strong>body</strong> (JSON for most AI APIs). The response has a <strong>status code</strong>, headers, and a body.</p>
+    <p>The client library keeps a <strong>connection pool</strong>: open, already-encrypted connections per host. When you make a request, it borrows one; when the response is read, it returns it. Limits like <code>max_connections</code> protect you from opening thousands of sockets.</p>
+  viz:
+    - name: Anatomy of an API call
+      code: |-
+        r = client.post(
+            "https://api.example.com/v1/embed",
+            headers={"Authorization": "Bearer sk-..."},
+            json={"input": ["hello"]},
+            timeout=10,
+        )
+        r.raise_for_status()
+        vectors = r.json()["data"]
+      steps:
+        - line: [1, 4]
+          say: "The request: method, URL, headers and a JSON body."
+          do:
+            - [frame, Q, 30, 30, 300, 210, request]
+            - [box, m, 50, 70, POST /v1/embed]
+            - [box, h, 50, 120, "Authorization: Bearer ..."]
+            - [box, b, 50, 170, '{"input": ["hello"]}']
+        - line: 5
+          say: A timeout limits how long we wait for the connection and for each read.
+          do:
+            - [chip, t, 50, 260, timeout = 10 s]
+        - line: 7
+          say: "The response: status code first. <code>raise_for_status()</code> raises on 4xx/5xx."
+          do:
+            - [frame, R, 360, 30, 290, 210, response]
+            - [box, s, 380, 70, 200 OK]
+            - [cls, s, ok]
+            - [link, Q, R]
+        - line: 8
+          say: Then the JSON body is parsed into Python data.
+          do:
+            - [box, rb, 380, 130, '{"data": [[0.12, ...]]}']
+examples:
+  - title: Async client with timeouts and error handling
+    code: |-
+      import asyncio
+      import httpx
+
+      async def embed_all(texts: list[str]) -> list[list[float]]:
+          timeout = httpx.Timeout(10.0, connect=3.0)
+          limits = httpx.Limits(max_connections=20)
+          async with httpx.AsyncClient(base_url="https://api.example.com", timeout=timeout, limits=limits,
+                                       headers={"Authorization": "Bearer YOUR_KEY"}) as client:
+              async def one(text: str):
+                  r = await client.post("/v1/embed", json={"input": text})
+                  if r.status_code == 429:
+                      raise RuntimeError("rate limited")      # let a retry layer handle it
+                  r.raise_for_status()
+                  return r.json()["embedding"]
+              return await asyncio.gather(*(one(t) for t in texts))
+  - title: Sync with requests and a Session
+    code: |-
+      import requests
+
+      session = requests.Session()
+      session.headers["User-Agent"] = "my-rag-ingester/1.0"
+
+      def fetch_page(url: str) -> str:
+          resp = session.get(url, timeout=(3, 10))   # (connect, read)
+          resp.raise_for_status()
+          return resp.text
+  - title: Reading a streamed response
+    code: |-
+      import httpx
+
+      with httpx.stream("POST", "https://api.example.com/v1/generate",
+                        json={"prompt": "Hi", "stream": True}, timeout=30) as r:
+          for line in r.iter_lines():
+              if line.startswith("data: "):
+                  print(line[6:], end="", flush=True)
+useCases:
+  - title: Calling models without an SDK
+    text: Hit an open-source model server (vLLM, Ollama) over plain HTTP.
+  - title: Agent web tools
+    text: Fetch pages for a browsing agent with strict timeouts and size limits.
+  - title: Webhooks
+    text: Notify other services when a long AI job finishes.
+pitfalls:
+  - bad: <code>requests.get(url)</code> with no timeout.
+    good: <code>requests.get(url, timeout=10)</code>
+  - bad: <code>httpx.AsyncClient()</code> created per request and never closed.
+    good: One client per app, closed at shutdown with <code>async with</code> or <code>await client.aclose()</code>.
+exercises:
+  - title: GET some JSON
+    level: Beginner
+    q: Use httpx to GET <code>https://httpbin.org/json</code> with a 5 second timeout, check the status, and print the top-level keys.
+    hint: <code>r.raise_for_status()</code> then <code>r.json().keys()</code>.
+    solution: |-
+      import httpx
+
+      r = httpx.get("https://httpbin.org/json", timeout=5)
+      r.raise_for_status()
+      print(list(r.json().keys()))
+  - title: Concurrent downloads
+    level: Intermediate
+    q: Download 5 URLs concurrently with <code>httpx.AsyncClient</code> and return a dict of URL to status code. Failed requests should map to the error message.
+    hint: <code>asyncio.gather(..., return_exceptions=True)</code>.
+    solution: |-
+      import asyncio, httpx
+
+      async def statuses(urls):
+          async with httpx.AsyncClient(timeout=5) as client:
+              results = await asyncio.gather(*(client.get(u) for u in urls), return_exceptions=True)
+          return {u: (r.status_code if isinstance(r, httpx.Response) else repr(r)) for u, r in zip(urls, results)}
+  - title: Mock transport
+    level: Advanced
+    q: Test a function that calls an API without using the network, using <code>httpx.MockTransport</code>.
+    hint: Pass <code>transport=httpx.MockTransport(handler)</code> to the client. The handler receives a request and returns an <code>httpx.Response</code>.
+    solution: |-
+      import httpx
+
+      def handler(request: httpx.Request) -> httpx.Response:
+          assert request.url.path == "/v1/embed"
+          return httpx.Response(200, json={"embedding": [0.1, 0.2]})
+
+      def get_embedding(client: httpx.Client, text: str):
+          r = client.post("/v1/embed", json={"input": text})
+          r.raise_for_status()
+          return r.json()["embedding"]
+
+      client = httpx.Client(base_url="https://api.test", transport=httpx.MockTransport(handler))
+      print(get_embedding(client, "hi"))
+    out: "[0.1, 0.2]"

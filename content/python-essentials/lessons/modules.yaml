@@ -1,0 +1,220 @@
+id: modules
+title: Modules, packages and imports
+summary: Split code across files and folders, and understand what import really does.
+minutes: 20
+idea: |-
+  <p>A <strong>module</strong> is one <code>.py</code> file. A <strong>package</strong> is a folder of modules, usually with an <code>__init__.py</code> file. Imports let one file use code from another.</p>
+  <ul>
+  <li><code>import json</code>: use it as <code>json.loads(...)</code>.</li>
+  <li><code>from pathlib import Path</code>: bring one name in directly.</li>
+  <li><code>import numpy as np</code>: give it a short alias.</li>
+  <li><code>from .client import LLMClient</code>: a <em>relative</em> import from the same package.</li>
+  </ul>
+  <p>The line <code>if __name__ == "__main__":</code> runs code only when you run the file directly, not when another file imports it.</p>
+analogy: A package is a toolbox, modules are its drawers, and functions are the tools. <code>import</code> opens the drawer the first time and remembers where it is.
+keyPoints:
+  - A module runs only once, on its first import. After that Python reuses it from a cache.
+  - Avoid <code>from x import *</code>. It hides where names come from.
+  - Circular imports (a imports b, b imports a) cause errors. Move shared code to a third module.
+viz:
+  - name: What import does
+    code: |-
+      import utils        # first import
+      import utils        # second import
+      from utils import clean
+      print(clean(" hi "))
+    steps:
+      - line: 1
+        say: Python first checks the cache, <code>sys.modules</code>. "utils" is not there yet.
+        do:
+          - [frame, SM, 400, 30, 250, 150, sys.modules (cache)]
+          - [note, em, 420, 70, "{ json, os, ... }"]
+          - [chip, q, 40, 40, utils?]
+          - [link, q, SM, look up]
+      - line: 1
+        say: It searches the folders in <code>sys.path</code> and finds <code>utils.py</code>.
+        do:
+          - [unlink, q, SM]
+          - [box, file, 40, 130, utils.py on disk]
+          - [link, q, file, found]
+      - line: 1
+        say: It creates a module object and <b>runs the file top to bottom</b>. Every <code>def</code> creates a function inside it.
+        do:
+          - [frame, M, 40, 220, 300, 150, "module object: utils"]
+          - [box, c, 60, 270, clean()]
+          - [box, k, 170, 270, VERSION]
+          - [link, file, M, run]
+      - line: 1
+        say: The module is saved in the cache and the name <code>utils</code> is bound to it.
+        do:
+          - [note, em2, 420, 100, utils  ✓]
+          - [link, SM, M, stored]
+          - [del, q]
+          - [cls, M, ok]
+      - line: 2
+        say: "Second import: found in the cache instantly. <b>The file does not run again.</b>"
+        hl: SM
+        do:
+          - [chip, q2, 40, 40, utils?]
+          - [link, q2, SM, cached!, ok]
+      - line: [3, 4]
+        say: <code>from utils import clean</code> binds the name <code>clean</code> directly to the function inside the module.
+        out: hi
+        do:
+          - [del, q2]
+          - [var, cn, 440, 260, clean]
+          - [link, cn, c]
+  - name: __name__ == "__main__"
+    code: |-
+      # utils.py
+      def clean(s):
+          return s.strip()
+
+      if __name__ == "__main__":
+          print(clean("  test  "))
+    steps:
+      - line: 1
+        say: Every module has a <code>__name__</code>. Its value depends on how the file was started.
+        do:
+          - [frame, A, 30, 40, 290, 300, python utils.py]
+          - [frame, B, 360, 40, 290, 300, import utils]
+      - line: 5
+        say: 'Run directly: <code>__name__</code> is <code>"__main__"</code>. The test code runs.'
+        out: test
+        do:
+          - [box, na, 50, 90, __name__ = "__main__"]
+          - [box, ra, 50, 170, runs the if block]
+          - [cls, ra, ok]
+      - line: 5
+        say: 'Imported by another file: <code>__name__</code> is <code>"utils"</code>. The block is skipped, so importing has no side effects.'
+        do:
+          - [box, nb, 380, 90, __name__ = "utils"]
+          - [box, rb, 380, 170, skips the if block]
+          - [cls, rb, dim]
+behind:
+  text: |-
+    <p>An import runs in three steps: <strong>find</strong> the module (check <code>sys.modules</code>, then search <code>sys.path</code>), <strong>load</strong> it (create a module object and execute its code), and <strong>bind</strong> a name in your file.</p>
+    <p><code>sys.path</code> starts with the folder of the script you ran, then your installed packages (<code>site-packages</code> inside your virtual environment). That is why the active virtual environment decides which version of a library you get.</p>
+    <p>A package's <code>__init__.py</code> runs when the package is first imported. It often re-exports the main names, so users can write <code>from mypkg import Client</code> instead of <code>from mypkg.core.client import Client</code>.</p>
+  viz:
+    - name: A typical AI project layout
+      code: |-
+        # app/main.py
+        from app.llm.client import LLMClient
+        from app.rag import retrieve
+
+        # app/rag/__init__.py
+        from .search import retrieve
+      steps:
+        - line: 1
+          say: A package is a folder. Sub-folders are sub-packages.
+          do:
+            - [box, app, 40, 40, app/, 120]
+            - [box, llm, 90, 120, llm/, 120]
+            - [box, rag, 90, 260, rag/, 120]
+            - [box, cl, 260, 120, client.py]
+            - [box, ri, 260, 230, __init__.py]
+            - [box, se, 260, 300, search.py]
+            - [box, mn, 260, 40, main.py]
+            - [link, app, llm]
+            - [link, app, rag]
+            - [link, llm, cl]
+            - [link, rag, ri]
+            - [link, rag, se]
+            - [link, app, mn]
+        - line: 2
+          say: An <b>absolute</b> import uses the full path from the top package.
+          hl: cl
+          do:
+            - [link, mn, cl, app.llm.client, hl]
+        - line: 6
+          say: Inside the package, <code>__init__.py</code> uses a <b>relative</b> import (the dot means "this package").
+          hl: se
+          do:
+            - [link, ri, se, .search, hl]
+        - line: 3
+          say: So <code>main.py</code> can import <code>retrieve</code> from <code>app.rag</code> directly. Clean public API.
+          hl: ri
+          do:
+            - [link, mn, ri, app.rag, ok]
+examples:
+  - title: A small package
+    lang: text
+    file: project layout
+    code: |-
+      my_agent/
+        pyproject.toml
+        src/
+          my_agent/
+            __init__.py      # from .agent import Agent
+            agent.py
+            tools/
+              __init__.py
+              search.py
+              calculator.py
+        tests/
+          test_agent.py
+  - title: Clean re-exports in __init__.py
+    code: |-
+      # my_agent/__init__.py
+      from .agent import Agent
+      from .tools.search import web_search
+
+      __all__ = ["Agent", "web_search"]
+      __version__ = "0.1.0"
+
+      # elsewhere
+      from my_agent import Agent
+  - title: Lazy import for a heavy library
+    text: Importing big libraries like torch can take seconds. Import inside the function if it is rarely used.
+    code: |-
+      def embed_locally(texts):
+          from sentence_transformers import SentenceTransformer  # only when needed
+          model = SentenceTransformer("all-MiniLM-L6-v2")
+          return model.encode(texts)
+useCases:
+  - title: Organizing an agent
+    text: Separate tools, prompts, memory and the API layer into modules so each can be tested alone.
+  - title: Fast startup
+    text: Lazy imports keep CLI tools and serverless functions quick to start.
+  - title: Scripts and libraries in one
+    text: <code>__main__</code> guards let a module be imported by your app and also run as a quick script.
+pitfalls:
+  - bad: Naming your file <code>json.py</code> or <code>openai.py</code>. It hides the real library.
+    good: Use names that do not clash with packages you install.
+  - bad: Two modules that import each other at the top.
+    good: Move shared code to a third module, or import inside the function.
+exercises:
+  - title: Guard a script
+    level: Beginner
+    q: Write a module with a function <code>greet(name)</code> and a guard that calls it only when the file is run directly.
+    hint: Compare <code>__name__</code> with the string <code>"__main__"</code>.
+    solution: |-
+      def greet(name):
+          return f"Hello, {name}"
+
+      if __name__ == "__main__":
+          print(greet("world"))
+  - title: Find where a module lives
+    level: Intermediate
+    q: Print the file path of the <code>json</code> module and the first three entries of <code>sys.path</code>.
+    hint: Modules have a <code>__file__</code> attribute.
+    solution: |-
+      import json, sys
+      print(json.__file__)
+      print(sys.path[:3])
+  - title: Break a circular import
+    level: Advanced
+    q: <code>agent.py</code> imports <code>Tool</code> from <code>tools.py</code>, and <code>tools.py</code> imports <code>Agent</code> from <code>agent.py</code> for a type hint. Fix it without moving classes.
+    hint: Type hints do not need the import at runtime. Look at <code>typing.TYPE_CHECKING</code> and <code>from __future__ import annotations</code>.
+    solution: |-
+      # tools.py
+      from __future__ import annotations
+      from typing import TYPE_CHECKING
+
+      if TYPE_CHECKING:            # True only for type checkers, not at runtime
+          from agent import Agent
+
+      class Tool:
+          def bind(self, agent: Agent) -> None:
+              self.agent = agent

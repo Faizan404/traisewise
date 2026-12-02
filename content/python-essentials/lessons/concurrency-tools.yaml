@@ -1,0 +1,230 @@
+id: concurrency-tools
+title: concurrent.futures, multiprocessing and task queues
+summary: Run work in pools of threads or processes, and move long jobs to background workers.
+minutes: 25
+idea: |-
+  <p><code>concurrent.futures</code> gives one simple API for both threads and processes:</p>
+  <ul>
+  <li><code>ThreadPoolExecutor</code>: a pool of threads, for blocking I/O.</li>
+  <li><code>ProcessPoolExecutor</code>: a pool of processes, for CPU-heavy work.</li>
+  <li><code>executor.submit(fn, arg)</code> returns a <strong>Future</strong>: a placeholder for a result that will arrive later. <code>executor.map(fn, items)</code> runs a function over many items.</li>
+  <li><code>as_completed(futures)</code> gives you results as soon as each one finishes.</li>
+  </ul>
+  <p>Some work is too long for a web request: processing a 500-page PDF, running a long agent, re-indexing a knowledge base. For that, use a <strong>task queue</strong> like Celery, RQ or Arq. The API puts a job on a queue (usually in Redis) and returns right away. Separate <strong>worker</strong> processes pick up jobs and run them. The user checks back for the result.</p>
+analogy: A task queue is a restaurant ticket rail. The waiter (your API) clips an order ticket and goes back to the customers. Cooks (workers) take tickets in order. If it gets busy, you hire more cooks without changing the waiter.
+keyPoints:
+  - Use pools as context managers so workers are shut down cleanly.
+  - "Process pools need picklable functions and arguments: top-level functions, no lambdas."
+  - "Task queue jobs should be idempotent: safe to run twice if a worker crashes and retries."
+viz:
+  - name: Futures and as_completed
+    code: |-
+      with ThreadPoolExecutor(max_workers=3) as ex:
+          futures = [ex.submit(fetch, url) for url in urls]
+          for fut in as_completed(futures):
+              print(fut.result())
+    steps:
+      - line: 1
+        say: A pool of 3 worker threads is ready.
+        do:
+          - [frame, P, 380, 30, 270, 220, pool (3 workers)]
+          - [box, w0, 400, 70, worker 1, 230]
+          - [box, w1, 400, 130, worker 2, 230]
+          - [box, w2, 400, 190, worker 3, 230]
+      - line: 2
+        say: <code>submit</code> returns a <b>Future</b> immediately for each job. The jobs start on the workers.
+        do:
+          - [chip, f0, 40, 70, future A (pending)]
+          - [chip, f1, 40, 130, future B (pending)]
+          - [chip, f2, 40, 190, future C (pending)]
+          - [link, f0, w0]
+          - [link, f1, w1]
+          - [link, f2, w2]
+      - line: 3
+        say: B finishes first. <code>as_completed</code> yields it right away, without waiting for A.
+        out: result B
+        do:
+          - [set, f1, {label: future B (done)}]
+          - [cls, f1, ok]
+      - line: 4
+        say: Then C, then A. You handle each result as soon as it is ready.
+        out: |-
+          result C
+          result A
+        do:
+          - [set, f2, {label: future C (done)}]
+          - [set, f0, {label: future A (done)}]
+          - [cls, f0 f2, ok]
+  - name: A background task queue
+    code: |-
+      # api.py
+      @app.post("/documents")
+      def upload(doc: Doc):
+          job = ingest.delay(doc.id)        # put on the queue
+          return {"job_id": job.id}         # respond at once
+
+      # worker.py
+      @celery.task(autoretry_for=(Exception,), max_retries=3)
+      def ingest(doc_id): ...               # parse, chunk, embed
+    steps:
+      - line: [2, 4]
+        say: The user uploads a large document. The API puts an <code>ingest</code> job on the queue.
+        do:
+          - [box, api, 40, 60, FastAPI, 120]
+          - [frame, Q, 220, 30, 220, 110, Redis queue]
+          - [chip, j1, 240, 80, ingest(42)]
+          - [link, api, Q, enqueue]
+      - line: 5
+        say: The API responds <b>immediately</b> with a job ID. The user is not left waiting for minutes.
+        do:
+          - [chip, resp, 40, 160, '{"job_id": "a91"}']
+          - [cls, resp, ok]
+      - line: [8, 9]
+        say: Worker processes, maybe on other machines, take jobs from the queue and do the heavy work.
+        do:
+          - [box, w1, 500, 40, worker 1, 140]
+          - [box, w2, 500, 110, worker 2, 140]
+          - [move, j1, 510, 180]
+          - [link, Q, w1, take job]
+      - line: 8
+        say: If a job fails, it is retried automatically. When done, the result is saved and the user can fetch it.
+        do:
+          - [set, j1, {label: ingest(42) done}]
+          - [cls, j1, ok]
+          - [box, res, 240, 280, "result store: job a91 = done"]
+          - [link, w1, res]
+behind:
+  text: |-
+    <p>A process pool starts separate Python processes. To send work to them, Python <strong>pickles</strong> the function and arguments (turns them into bytes), sends them through a pipe, and the worker unpickles and runs them. Results travel back the same way.</p>
+    <p>Pickle stores a function by its <em>name and module</em>, not its code. So the worker must be able to import it. Lambdas and functions defined inside other functions have no importable name, so they fail. That is also why you need the <code>if __name__ == "__main__":</code> guard on macOS and Windows: workers re-import your main module.</p>
+  viz:
+    - name: Sending work to a process
+      code: |-
+        def score(text): ...              # top-level: OK
+        with ProcessPoolExecutor() as ex:
+            ex.submit(score, "hello")
+            ex.submit(lambda t: t, "hi")    # fails
+      steps:
+        - line: 3
+          say: 'The function is pickled as a reference: "module <code>__main__</code>, name <code>score</code>", plus the pickled argument.'
+          do:
+            - [box, main, 40, 60, main process]
+            - [chip, pk, 220, 66, 'pickle: (__main__.score, "hello")']
+            - [box, wk, 520, 60, worker]
+        - line: 3
+          say: The worker imports <code>__main__</code>, finds <code>score</code> by name, and runs it.
+          do:
+            - [move, pk, 220, 140]
+            - [link, pk, wk, "", ok]
+            - [cls, wk, ok]
+        - line: 4
+          say: A lambda has no importable name, so pickling fails.
+          do:
+            - [chip, lb, 220, 230, "pickle: <lambda> ?"]
+            - [cls, lb, err]
+            - [note, n, 220, 280, "PicklingError: Can't pickle <lambda>"]
+            - [cls, n, err]
+examples:
+  - title: Parallel PDF parsing with a process pool
+    code: |-
+      from concurrent.futures import ProcessPoolExecutor, as_completed
+      from pathlib import Path
+
+      def parse(path: str) -> tuple[str, int]:
+          text = Path(path).read_text(errors="ignore")   # stand-in for heavy parsing
+          return path, len(text.split())
+
+      if __name__ == "__main__":
+          files = [str(p) for p in Path("docs").glob("*.txt")]
+          with ProcessPoolExecutor() as ex:
+              futures = {ex.submit(parse, f): f for f in files}
+              for fut in as_completed(futures):
+                  try:
+                      path, words = fut.result()
+                      print(f"{path}: {words} words")
+                  except Exception as e:
+                      print(f"{futures[fut]} failed: {e}")
+  - title: A simple RQ worker setup
+    code: |-
+      # tasks.py
+      def embed_document(doc_id: int) -> int:
+          chunks = load_and_chunk(doc_id)
+          save_embeddings(doc_id, embed(chunks))
+          return len(chunks)
+
+      # api side
+      from redis import Redis
+      from rq import Queue, Retry
+
+      q = Queue("ingest", connection=Redis())
+      job = q.enqueue("tasks.embed_document", 42, retry=Retry(max=3, interval=[10, 30, 60]))
+      print(job.id, job.get_status())
+
+      # start workers in a terminal:  rq worker ingest
+useCases:
+  - title: Document ingestion
+    text: Uploads go to a queue. Workers parse, chunk and embed them in the background.
+  - title: Long agent runs
+    text: A research agent that takes 10 minutes runs on a worker. The UI polls or streams progress.
+  - title: Scheduled jobs
+    text: Nightly re-indexing or eval runs with Celery beat or a cron-triggered worker.
+pitfalls:
+  - bad: Running a 5-minute job inside a web request.
+    good: Enqueue it, return a job ID, and let a worker do it.
+  - bad: Passing big objects (whole documents, models) as task arguments.
+    good: Pass IDs. Workers load the data themselves.
+exercises:
+  - title: Thread pool map
+    level: Beginner
+    q: Use <code>ThreadPoolExecutor.map</code> to run a fake 1-second I/O function on 5 items with 5 workers. Confirm it takes about 1 second.
+    hint: <code>time.sleep(1)</code> inside the function, and time the whole block.
+    solution: |-
+      import time
+      from concurrent.futures import ThreadPoolExecutor
+
+      def io_job(i):
+          time.sleep(1)
+          return i * 2
+
+      t = time.perf_counter()
+      with ThreadPoolExecutor(5) as ex:
+          print(list(ex.map(io_job, range(5))))
+      print(round(time.perf_counter() - t, 1))
+    out: |-
+      [0, 2, 4, 6, 8]
+      1.0
+  - title: Handle errors from futures
+    level: Intermediate
+    q: Submit 5 jobs where job 3 raises <code>ValueError</code>. Collect successful results and error messages separately using <code>as_completed</code>.
+    hint: <code>fut.result()</code> re-raises the job's exception. Wrap it in try/except.
+    solution: |-
+      from concurrent.futures import ThreadPoolExecutor, as_completed
+
+      def job(i):
+          if i == 3:
+              raise ValueError(f"bad input {i}")
+          return i
+
+      ok, errors = [], []
+      with ThreadPoolExecutor() as ex:
+          for fut in as_completed([ex.submit(job, i) for i in range(5)]):
+              try:
+                  ok.append(fut.result())
+              except ValueError as e:
+                  errors.append(str(e))
+      print(sorted(ok), errors)
+    out: "[0, 1, 2, 4] ['bad input 3']"
+  - title: Idempotent task
+    level: Advanced
+    q: A worker might run <code>embed_document(doc_id)</code> twice after a crash. Make it idempotent so the second run does not create duplicate rows.
+    hint: Check a status flag, or use a unique key and "insert ... on conflict do nothing / update".
+    solution: |-
+      def embed_document(doc_id: int):
+          doc = db.get_document(doc_id)
+          if doc.status == "embedded":           # already done: safe no-op
+              return
+          vectors = embed(chunk(doc.text))
+          with db.transaction():
+              db.execute("DELETE FROM chunks WHERE doc_id = %s", (doc_id,))   # replace, never append twice
+              db.insert_chunks(doc_id, vectors)
+              db.execute("UPDATE documents SET status = 'embedded' WHERE id = %s", (doc_id,))

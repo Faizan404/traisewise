@@ -1,0 +1,285 @@
+id: json-schema
+title: JSON schemas, structured outputs and tool calling
+summary: Generate a JSON schema from a model and use it to make LLMs return exactly the shape you need.
+minutes: 35
+idea: |-
+  <p>A <strong>JSON schema</strong> is a standard way to describe the shape of JSON data: which keys exist, their types, which are required, and allowed values.</p>
+  <p>Every Pydantic model can produce one: <code>Model.model_json_schema()</code>. This is very powerful for AI work, because LLM APIs accept JSON schemas in two places:</p>
+  <ul>
+  <li><strong>Tool calling</strong> (function calling): you describe each tool with a name, a description and an input schema. The model decides when to call a tool and returns arguments that follow the schema.</li>
+  <li><strong>Structured outputs</strong>: you give a schema for the final answer, and the model returns JSON in that exact shape.</li>
+  </ul>
+  <p>The loop is: <strong>model class → JSON schema → LLM → JSON → validated model object</strong>. One Python class defines the contract on both sides.</p>
+  <p>Descriptions matter. The model reads <code>Field(description=...)</code> and the class docstring to understand what each field means.</p>
+analogy: The JSON schema is a fill-in form you hand to the model. Pydantic printed the form from your class. The model fills it in, and Pydantic checks the filled form before you use it.
+keyPoints:
+  - <code>Literal</code> becomes <code>enum</code>, <code>Optional</code> means not required (or nullable), nested models go into <code>$defs</code>.
+  - Write clear field descriptions. They are part of the prompt.
+  - Even with structured outputs, always validate the result with Pydantic.
+viz:
+  - name: Model to schema
+    code: |-
+      class Weather(BaseModel):
+          """Get the weather for a city."""
+          city: str = Field(description="City name")
+          unit: Literal["c", "f"] = "c"
+
+      Weather.model_json_schema()
+    steps:
+      - line: [1, 4]
+        say: A plain Pydantic model with a docstring, descriptions and a <code>Literal</code>.
+        do:
+          - [frame, P, 30, 30, 270, 200, Python class]
+          - [box, d, 50, 70, docstring]
+          - [box, c, 50, 120, "city: str + description"]
+          - [box, u, 50, 170, 'unit: Literal["c","f"]']
+      - line: 6
+        say: The docstring becomes the schema <code>description</code>.
+        do:
+          - [frame, J, 340, 30, 310, 280, JSON schema]
+          - [box, jd, 360, 70, '"description": "Get the..."']
+          - [link, d, jd]
+      - line: 6
+        say: '<code>str</code> becomes <code>"type": "string"</code> and keeps its description.'
+        do:
+          - [box, jc, 360, 120, '"city": {"type": "string"}']
+          - [link, c, jc]
+      - line: 6
+        say: <code>Literal</code> becomes an <code>enum</code>. A default value means the field is optional.
+        do:
+          - [box, ju, 360, 170, '"unit": {"enum": ["c","f"]}']
+          - [link, u, ju]
+      - line: 6
+        say: Fields without defaults are listed as <code>required</code>.
+        do:
+          - [box, jr, 360, 230, '"required": ["city"]']
+          - [cls, jr jd jc ju, ok]
+  - name: The tool calling loop
+    code: |-
+      tools = [{
+          "name": "get_weather",
+          "description": Weather.__doc__,
+          "input_schema": Weather.model_json_schema(),
+      }]
+      reply = client.messages.create(model=..., tools=tools, messages=msgs)
+      args = Weather.model_validate(reply.content[-1].input)
+      result = get_weather(args.city, args.unit)
+    steps:
+      - line: [1, 5]
+        say: Your app sends the tool list (with schemas) along with the user message.
+        do:
+          - [box, app, 40, 60, Your app, 130]
+          - [box, llm, 500, 60, LLM, 130]
+          - [link, app, llm, tools + "Weather in Paris?", hl]
+      - line: 6
+        say: The model decides a tool is needed and returns a <b>tool_use</b> block with JSON arguments that follow the schema.
+        do:
+          - [unlink, app, llm]
+          - [link, llm, app, 'tool_use: {"city": "Paris"}', hl]
+      - line: 7
+        say: Pydantic validates the arguments. Defaults are filled in (<code>unit="c"</code>). Bad arguments would raise an error here, before anything runs.
+        do:
+          - [box, val, 40, 170, 'Weather(city="Paris", unit="c")']
+          - [cls, val, ok]
+          - [link, app, val]
+      - line: 8
+        say: Your code runs the real function with typed arguments.
+        do:
+          - [box, fn, 40, 260, 'get_weather("Paris", "c") → "18°C, cloudy"']
+      - line: 8
+        say: You send the result back as a <b>tool_result</b>. The model writes the final answer for the user.
+        do:
+          - [unlink, llm, app]
+          - [link, app, llm, 'tool_result: "18°C, cloudy"']
+          - [
+              box,
+              ans,
+              400,
+              170,
+              '"It is 18°C and cloudy
+
+                in Paris right now."'
+            ]
+          - [link, llm, ans]
+          - [cls, ans, ok]
+behind:
+  text: |-
+    <p>Pydantic walks over every field and maps Python types to JSON schema types: <code>str</code> to string, <code>int</code> to integer, <code>float</code> to number, <code>bool</code> to boolean, <code>list[X]</code> to an array of X, <code>dict[str, X]</code> to an object. Constraints like <code>ge=0</code> become <code>minimum: 0</code>, <code>max_length=5</code> becomes <code>maxLength</code>. Nested models are put in a <code>$defs</code> section and referenced with <code>$ref</code>.</p>
+    <p>How do providers make the model follow the schema? With <strong>constrained decoding</strong>: while the model generates tokens, the server only allows tokens that keep the JSON valid against the schema. Without it, the model is only <em>asked</em> to follow it. Either way, validate the result in your code.</p>
+  viz:
+    - name: Nested models become $defs
+      code: |-
+        class Source(BaseModel):
+            url: str
+
+        class Answer(BaseModel):
+            text: str
+            sources: list[Source]
+
+        Answer.model_json_schema()
+      steps:
+        - line: [1, 6]
+          say: <code>Answer</code> uses <code>Source</code> inside a list.
+          do:
+            - [box, A, 40, 60, Answer]
+            - [box, S, 40, 200, Source]
+            - [link, A, S, list of]
+        - line: 8
+          say: Reusable sub-models are written once under <code>$defs</code>.
+          do:
+            - [frame, D, 260, 170, 380, 100, $defs]
+            - [box, ds, 280, 210, '"Source": {"url": {"type": "string"}}']
+        - line: 8
+          say: The main schema points to it with <code>$ref</code>.
+          do:
+            - [
+                box,
+                ref,
+                260,
+                60,
+                "\"sources\": {\"type\": \"array\",
+
+                  \  \"items\": {\"$ref\": \"#/$defs/Source\"}}"
+              ]
+            - [link, ref, ds, $ref, hl]
+            - [cls, ref ds, ok]
+examples:
+  - title: See a generated schema
+    code: |-
+      import json
+      from typing import Literal
+      from pydantic import BaseModel, Field
+
+      class SearchDocs(BaseModel):
+          """Search the internal knowledge base."""
+          query: str = Field(description="What to search for, in plain words")
+          top_k: int = Field(default=5, ge=1, le=20, description="How many results")
+          source: Literal["wiki", "tickets", "all"] = "all"
+
+      print(json.dumps(SearchDocs.model_json_schema(), indent=2))
+    out: |-
+      {
+        "description": "Search the internal knowledge base.",
+        "properties": {
+          "query": {"description": "What to search for, in plain words", "title": "Query", "type": "string"},
+          "top_k": {"default": 5, "description": "How many results", "maximum": 20, "minimum": 1, "title": "Top K", "type": "integer"},
+          "source": {"default": "all", "enum": ["wiki", "tickets", "all"], "title": "Source", "type": "string"}
+        },
+        "required": ["query"],
+        "title": "SearchDocs",
+        "type": "object"
+      }
+  - title: A full tool-calling round trip
+    code: |-
+      from anthropic import Anthropic
+
+      client = Anthropic()
+      TOOLS = {"search_docs": (SearchDocs, lambda a: f"3 results for {a.query!r}")}
+
+      def tool_spec(name, model):
+          return {"name": name, "description": model.__doc__, "input_schema": model.model_json_schema()}
+
+      messages = [{"role": "user", "content": "Find our refund policy"}]
+      resp = client.messages.create(
+          model="claude-sonnet-5-5", max_tokens=1024, messages=messages,
+          tools=[tool_spec(n, m) for n, (m, _) in TOOLS.items()],
+      )
+
+      for block in resp.content:
+          if block.type == "tool_use":
+              model_cls, fn = TOOLS[block.name]
+              args = model_cls.model_validate(block.input)     # validate before running
+              result = fn(args)
+              messages += [
+                  {"role": "assistant", "content": resp.content},
+                  {"role": "user", "content": [{"type": "tool_result", "tool_use_id": block.id, "content": result}]},
+              ]
+      final = client.messages.create(model="claude-sonnet-5-5", max_tokens=1024, messages=messages,
+                                     tools=[tool_spec(n, m) for n, (m, _) in TOOLS.items()])
+      print(final.content[0].text)
+  - title: Structured output for extraction
+    code: |-
+      class Invoice(BaseModel):
+          vendor: str
+          total: float = Field(description="Total amount including tax")
+          currency: Literal["USD", "EUR", "GBP"]
+
+      # Force the model to "call" a single tool whose schema is the output shape
+      resp = client.messages.create(
+          model="claude-sonnet-5-5", max_tokens=512,
+          tools=[{"name": "record_invoice", "description": "Record the invoice", "input_schema": Invoice.model_json_schema()}],
+          tool_choice={"type": "tool", "name": "record_invoice"},
+          messages=[{"role": "user", "content": invoice_text}],
+      )
+      invoice = Invoice.model_validate(resp.content[0].input)
+useCases:
+  - title: Agents
+    text: Every tool an agent can use is described by a JSON schema, usually generated from a Pydantic model or typed function.
+  - title: Data extraction
+    text: Pull structured fields from contracts, receipts or resumes into a database.
+  - title: Classification
+    text: A <code>Literal</code> field forces the model to pick one label from your list.
+  - title: MCP servers
+    text: Model Context Protocol tools publish JSON schemas for their inputs, often built from Pydantic.
+pitfalls:
+  - bad: Vague field names like <code>val</code> or <code>data</code> with no description.
+    good: "Clear names and <code>Field(description=...)</code>: the model reads them."
+  - bad: Running a tool with raw <code>block.input</code>.
+    good: Validate with the model first. Treat model output like user input.
+exercises:
+  - title: Print a schema
+    level: Beginner
+    q: Create a model <code>Translate</code> with <code>text</code> (str) and <code>target_language</code> (one of "en", "fr", "de"). Print its JSON schema and find the <code>enum</code>.
+    hint: Use <code>Literal["en", "fr", "de"]</code>.
+    solution: |-
+      from typing import Literal
+      from pydantic import BaseModel
+
+      class Translate(BaseModel):
+          """Translate text into another language."""
+          text: str
+          target_language: Literal["en", "fr", "de"]
+
+      print(Translate.model_json_schema()["properties"]["target_language"])
+    out: "{'enum': ['en', 'fr', 'de'], 'title': 'Target Language', 'type': 'string'}"
+  - title: Tool spec builder
+    level: Intermediate
+    q: Write <code>to_tool(model_cls)</code> that returns a tool definition dict with <code>name</code> (snake_case of the class name), <code>description</code> (the docstring) and <code>input_schema</code>.
+    hint: 'Convert CamelCase with a regex: <code>re.sub(r"(?&lt;!^)(?=[A-Z])", "_", name).lower()</code>.'
+    solution: |-
+      import re
+      from pydantic import BaseModel
+
+      def to_tool(model_cls: type[BaseModel]) -> dict:
+          name = re.sub(r"(?<!^)(?=[A-Z])", "_", model_cls.__name__).lower()
+          return {
+              "name": name,
+              "description": (model_cls.__doc__ or "").strip(),
+              "input_schema": model_cls.model_json_schema(),
+          }
+
+      class GetWeather(BaseModel):
+          """Get the weather for a city."""
+          city: str
+
+      print(to_tool(GetWeather)["name"])
+    out: get_weather
+  - title: Dispatch tool calls safely
+    level: Advanced
+    q: Write <code>run_tool(name, raw_args, registry)</code> where <code>registry</code> maps names to <code>(ModelClass, function)</code>. Validate the args and call the function. On a <code>ValidationError</code>, return an error string the model can read instead of crashing.
+    hint: 'Return <code>{"is_error": True, "content": str(e)}</code> on failure.'
+    solution: |-
+      from pydantic import ValidationError
+
+      def run_tool(name: str, raw_args: dict, registry: dict) -> dict:
+          if name not in registry:
+              return {"is_error": True, "content": f"unknown tool {name!r}"}
+          model_cls, fn = registry[name]
+          try:
+              args = model_cls.model_validate(raw_args)
+          except ValidationError as e:
+              return {"is_error": True, "content": f"invalid arguments:\n{e}"}
+          try:
+              return {"is_error": False, "content": str(fn(args))}
+          except Exception as e:          # tool failed: tell the model, do not crash the agent
+              return {"is_error": True, "content": f"tool error: {e}"}
