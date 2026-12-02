@@ -1,0 +1,225 @@
+id: type-hints
+title: Type hints
+summary: Label what each value should be. Editors, type checkers, Pydantic and FastAPI all read these labels.
+minutes: 30
+idea: |-
+  <p>A <strong>type hint</strong> says what type a variable, argument or return value should be: <code>def count(text: str) -> int</code>.</p>
+  <p>Important: <strong>Python itself does not check hints when the code runs</strong>. They are notes for tools. Your editor uses them for autocomplete. Type checkers like mypy or pyright use them to find bugs before you run anything. And libraries like Pydantic and FastAPI read them at runtime to validate data and build JSON schemas.</p>
+  <ul>
+  <li><code>list[str]</code>, <code>dict[str, int]</code>, <code>tuple[int, int]</code>: containers and what they hold.</li>
+  <li><code>str | None</code> (or <code>Optional[str]</code>): a string or <code>None</code>.</li>
+  <li><code>int | str</code> (or <code>Union[int, str]</code>): one of several types.</li>
+  <li><code>Literal["user", "assistant"]</code>: only these exact values.</li>
+  <li><code>TypedDict</code>: a dict with known keys and value types.</li>
+  <li><code>Callable[[str], int]</code>: a function that takes a str and returns an int.</li>
+  </ul>
+analogy: Type hints are labels on storage boxes. Python will still let you put shoes in the box labelled "books". But your editor, your teammates, and tools like Pydantic read the labels and warn you.
+keyPoints:
+  - Use the built-in generics (<code>list[str]</code>) on Python 3.9+, and <code>X | Y</code> on 3.10+.
+  - Hints on function signatures matter most. Local variables rarely need them.
+  - "In AI code, type hints are not optional: they become the tool schemas and API contracts."
+viz:
+  - name: Hints are not enforced
+    code: |-
+      def total(prices: list[float]) -> float:
+          return sum(prices)
+
+      total([1.5, 2.0])
+      total(["a", "b"])
+    steps:
+      - line: 1
+        say: "The hint says: give me a list of floats, I return a float."
+        do:
+          - [box, sig, 40, 50, "total(prices: list[float]) -> float"]
+      - line: 4
+        say: A correct call works.
+        out: "3.5"
+        do:
+          - [chip, ok, 40, 140, "[1.5, 2.0]"]
+          - [cls, ok, ok]
+      - line: 5
+        say: Python itself does <b>not</b> stop this call. It runs and crashes inside <code>sum</code> at runtime.
+        out: "TypeError: unsupported operand type(s) for +: 'int' and 'str'"
+        do:
+          - [chip, bad, 40, 210, '["a", "b"]']
+          - [cls, bad, err]
+      - line: 5
+        say: A type checker (mypy, pyright) or your editor catches it <b>before</b> you run the code.
+        do:
+          - [
+              box,
+              mypy,
+              260,
+              205,
+              'mypy: List item 0 has incompatible
+
+                type "str"; expected "float"'
+            ]
+          - [cls, mypy, warn]
+  - name: Optional, Union, Literal
+    code: |-
+      from typing import Literal
+
+      Role = Literal["user", "assistant", "system"]
+
+      def make_msg(role: Role, text: str | None = None) -> dict:
+          return {"role": role, "content": text or ""}
+    steps:
+      - line: 3
+        say: <code>Literal</code> allows only these exact strings.
+        do:
+          - [frame, R, 40, 30, 290, 180, "role: Role"]
+          - [frame, T, 360, 30, 290, 180, "text: str | None"]
+      - line: 5
+        say: <code>"user"</code> is one of the allowed values.
+        do:
+          - [chip, r1, 60, 80, '"user"']
+          - [cls, r1, ok]
+      - line: 5
+        say: <code>"admin"</code> is not. A type checker flags it.
+        do:
+          - [chip, r2, 60, 130, '"admin"']
+          - [cls, r2, err]
+      - line: 5
+        say: <code>str | None</code> accepts a string or <code>None</code>. <code>None</code> is the default.
+        do:
+          - [chip, t1, 380, 80, '"Hi"']
+          - [chip, t2, 380, 130, None]
+          - [cls, t1 t2, ok]
+          - [chip, t3, 480, 80, "42"]
+          - [cls, t3, err]
+      - line: 5
+        say: Pydantic and LLM tool schemas turn <code>Literal</code> into an <code>enum</code>, so the model can only pick a valid value.
+        do:
+          - [box, enum, 40, 290, '"role": {"enum": ["user", "assistant", "system"]}']
+          - [cls, enum, hl]
+behind:
+  text: |-
+    <p>Hints are stored on the function in a dict called <code>__annotations__</code>. For example: <code>{"role": Literal[...], "text": str | None, "return": dict}</code>. Python stores them and does nothing else.</p>
+    <p>Libraries read this dict at runtime with <code>typing.get_type_hints()</code>. FastAPI uses it to know that a path parameter is an <code>int</code> and to validate it. Pydantic uses it to build validators and JSON schemas. LLM SDKs use it to build tool definitions from your functions. This is why type hints are so central in modern AI Python.</p>
+  viz:
+    - name: Who reads the hints
+      code: |-
+        def get_weather(city: str, unit: Literal["c", "f"] = "c") -> str:
+            ...
+
+        get_weather.__annotations__
+      steps:
+        - line: 1
+          say: Python stores the hints in <code>__annotations__</code>.
+          do:
+            - [box, ann, 40, 40, "{'city': str, 'unit': Literal['c','f'], 'return': str}"]
+        - line: 3
+          say: Your editor and mypy read them for autocomplete and error checks.
+          do:
+            - [box, ed, 40, 140, Editor / mypy]
+            - [link, ann, ed]
+        - line: 3
+          say: FastAPI and Pydantic read them to validate incoming data at runtime.
+          do:
+            - [box, fa, 240, 140, FastAPI / Pydantic]
+            - [link, ann, fa]
+        - line: 3
+          say: Agent SDKs read them to describe the tool to the model as JSON schema.
+          do:
+            - [box, sdk, 470, 140, Tool schema]
+            - [link, ann, sdk]
+            - [
+                box,
+                js,
+                300,
+                250,
+                "{\"city\": {\"type\": \"string\"},
+
+                  \ \"unit\": {\"enum\": [\"c\", \"f\"]}}"
+              ]
+            - [link, sdk, js]
+            - [cls, js, ok]
+examples:
+  - title: TypedDict for message dicts
+    code: |-
+      from typing import Literal, TypedDict, NotRequired
+
+      class Message(TypedDict):
+          role: Literal["system", "user", "assistant"]
+          content: str
+          name: NotRequired[str]
+
+      def last_user_text(history: list[Message]) -> str | None:
+          for m in reversed(history):
+              if m["role"] == "user":
+                  return m["content"]
+          return None
+  - title: Callable for pluggable functions
+    code: |-
+      from collections.abc import Callable
+
+      Scorer = Callable[[str, str], float]   # (prediction, reference) -> score
+
+      def exact_match(pred: str, ref: str) -> float:
+          return float(pred.strip().lower() == ref.strip().lower())
+
+      def evaluate(preds: list[str], refs: list[str], scorer: Scorer) -> float:
+          return sum(scorer(p, r) for p, r in zip(preds, refs)) / len(refs)
+
+      print(evaluate(["Paris", "4"], ["paris", "5"], exact_match))
+    out: "0.5"
+  - title: Generics and type aliases (Python 3.12)
+    code: |-
+      type Vector = list[float]
+
+      def first[T](items: list[T]) -> T | None:
+          return items[0] if items else None
+
+      v: Vector = [0.1, 0.2]
+      print(first(v), first([]))
+    out: 0.1 None
+useCases:
+  - title: Tool calling
+    text: Frameworks turn a typed function into the JSON schema the model sees, so hints decide what the model can send.
+  - title: API contracts
+    text: FastAPI validates requests and writes OpenAPI docs from your hints.
+  - title: Safer refactors
+    text: Run mypy or pyright in CI to catch broken calls before they reach production.
+pitfalls:
+  - bad: Believing hints protect you from bad data at runtime.
+    good: Validate untrusted data (user input, LLM output) with Pydantic.
+  - bad: "<code>def f(x: list = None)</code>"
+    good: "<code>def f(x: list[str] | None = None)</code>"
+exercises:
+  - title: Add hints
+    level: Beginner
+    q: "Add type hints: <code>def join_words(words, sep): return sep.join(words)</code>. <code>sep</code> should default to a space."
+    hint: words is a list of strings, return type is str.
+    solution: |-
+      def join_words(words: list[str], sep: str = " ") -> str:
+          return sep.join(words)
+  - title: Typed config
+    level: Intermediate
+    q: Write a <code>TypedDict</code> called <code>GenConfig</code> with <code>model</code> (str), <code>temperature</code> (float) and <code>stop</code> (optional list of str). Write a function that takes it.
+    hint: Use <code>NotRequired</code> for the optional key.
+    solution: |-
+      from typing import TypedDict, NotRequired
+
+      class GenConfig(TypedDict):
+          model: str
+          temperature: float
+          stop: NotRequired[list[str]]
+
+      def describe(cfg: GenConfig) -> str:
+          return f"{cfg['model']} @ {cfg['temperature']}"
+  - title: Read hints at runtime
+    level: Advanced
+    q: Write <code>schema_of(func)</code> that returns a dict mapping each parameter name to its type name, using <code>typing.get_type_hints</code>. Skip <code>return</code>.
+    hint: Types have a <code>__name__</code>. For complex types, fall back to <code>str(t)</code>.
+    solution: |-
+      from typing import get_type_hints
+
+      def schema_of(func):
+          hints = get_type_hints(func)
+          hints.pop("return", None)
+          return {name: getattr(t, "__name__", str(t)) for name, t in hints.items()}
+
+      def search(query: str, limit: int = 5) -> list[str]: ...
+      print(schema_of(search))
+    out: "{'query': 'str', 'limit': 'int'}"

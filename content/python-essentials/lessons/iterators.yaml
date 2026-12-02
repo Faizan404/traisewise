@@ -1,0 +1,221 @@
+id: iterators
+title: Iterators and iterables
+summary: The protocol behind every for loop, and how to make your own objects loopable.
+minutes: 20
+idea: |-
+  <p>Two words that sound alike but mean different things:</p>
+  <ul>
+  <li>An <strong>iterable</strong> is anything you can loop over: a list, a string, a dict, a file. It has an <code>__iter__</code> method that gives you an iterator.</li>
+  <li>An <strong>iterator</strong> is the thing that actually walks through the items. It has a <code>__next__</code> method that returns the next item, and raises <code>StopIteration</code> when there are no more.</li>
+  </ul>
+  <p>A list is iterable but not an iterator. You can loop over a list many times, because each loop gets a <em>new</em> iterator. A generator is an iterator, so it can only be used once.</p>
+analogy: A book is an iterable. A bookmark is an iterator. Many readers can each have their own bookmark in the same book. Once a bookmark reaches the last page, it is done.
+keyPoints:
+  - <code>for x in obj</code> calls <code>iter(obj)</code> once, then <code>next()</code> again and again.
+  - Generators are the easiest way to write an iterator.
+  - "<code>itertools</code> has ready-made iterator tools: <code>islice</code>, <code>chain</code>, <code>groupby</code>, <code>batched</code> (3.12+)."
+viz:
+  - name: What a for loop does
+    code: |-
+      nums = [10, 20]
+      it = iter(nums)
+      print(next(it))
+      print(next(it))
+      next(it)
+    steps:
+      - line: 1
+        say: A list is an iterable.
+        do:
+          - [var, n, 40, 60, nums]
+          - [box, x0, 160, 60, "10", 70, 0]
+          - [box, x1, 236, 60, "20", 70, 1]
+      - line: 2
+        say: <code>iter(nums)</code> creates a separate iterator object. It remembers a position, starting at 0.
+        do:
+          - [var, it, 40, 200, it]
+          - [box, I, 140, 194, list_iterator  pos = 0]
+          - [link, it, I]
+          - [link, I, x0, points at, hl]
+      - line: 3
+        say: <code>next(it)</code> returns the item at the position and moves forward.
+        out: "10"
+        do:
+          - [set, I, {label: list_iterator  pos = 1}]
+          - [unlink, I, x0]
+          - [link, I, x1, points at, hl]
+          - [cls, x0, dim]
+      - line: 4
+        say: Again.
+        out: "20"
+        do:
+          - [set, I, {label: list_iterator  pos = 2}]
+          - [unlink, I, x1]
+          - [cls, x1, dim]
+      - line: 5
+        say: No more items, so <code>StopIteration</code> is raised. A <code>for</code> loop does all this for you and stops quietly at this point.
+        out: StopIteration
+        do:
+          - [chip, s, 140, 280, StopIteration]
+          - [cls, s, err]
+  - name: Iterable vs iterator
+    code: |-
+      data = [1, 2]
+      print(list(data), list(data))
+
+      gen = (x for x in data)
+      print(list(gen), list(gen))
+    steps:
+      - line: 1
+        say: A list is an iterable.
+        do:
+          - [box, L, 40, 60, "[1, 2]  (iterable)"]
+      - line: 2
+        say: Each <code>list()</code> call asks for a <b>fresh iterator</b>. Both loops see all items.
+        out: "[1, 2] [1, 2]"
+        do:
+          - [box, i1, 300, 30, "iterator #1"]
+          - [box, i2, 300, 90, "iterator #2"]
+          - [link, L, i1]
+          - [link, L, i2]
+          - [cls, i1 i2, ok]
+      - line: 4
+        say: A generator <b>is</b> an iterator. <code>iter(gen)</code> returns the same object.
+        do:
+          - [box, G, 40, 230, gen  (iterator)]
+      - line: 5
+        say: The first <code>list()</code> uses it up. The second finds it empty.
+        out: "[1, 2] []"
+        do:
+          - [box, u1, 300, 200, "first pass: [1, 2]"]
+          - [box, u2, 300, 260, "second pass: []"]
+          - [link, G, u1]
+          - [link, G, u2]
+          - [cls, u1, ok]
+          - [cls, u2, err]
+behind:
+  text: |-
+    <p>Python turns <code>for item in obj: body</code> into roughly this:</p>
+    <p><code>it = iter(obj)</code>, then repeat: <code>item = next(it)</code>, run the body. When <code>next</code> raises <code>StopIteration</code>, leave the loop.</p>
+    <p>This one protocol is why <code>for</code>, <code>list()</code>, <code>sum()</code>, <code>zip()</code>, unpacking (<code>a, b = pair</code>) and comprehensions all work with any iterable, including your own classes.</p>
+  viz:
+    - name: A custom iterator class
+      code: |-
+        class Pages:
+            def __init__(self, n):
+                self.n, self.i = n, 0
+            def __iter__(self):
+                return self
+            def __next__(self):
+                if self.i >= self.n:
+                    raise StopIteration
+                self.i += 1
+                return f"page {self.i}"
+
+        for p in Pages(2):
+            print(p)
+      steps:
+        - line: 12
+          say: The loop calls <code>iter(Pages(2))</code>. <code>__iter__</code> returns the object itself.
+          do:
+            - [box, P, 40, 60, "Pages  n = 2, i = 0", 220]
+            - [chip, c, 300, 66, __iter__() → self]
+        - line: [6, 10]
+          say: The loop calls <code>__next__</code>. It returns "page 1".
+          out: page 1
+          do:
+            - [set, P, {label: "Pages  n = 2, i = 1"}]
+            - [set, c, {label: __next__() → "page 1"}]
+        - line: [6, 10]
+          say: 'Again: "page 2".'
+          out: page 2
+          do:
+            - [set, P, {label: "Pages  n = 2, i = 2"}]
+            - [set, c, {label: __next__() → "page 2"}]
+        - line: [7, 8]
+          say: Now <code>i >= n</code>, so it raises <code>StopIteration</code> and the loop ends.
+          do:
+            - [set, c, {label: StopIteration}]
+            - [cls, c, err]
+            - [cls, P, ok]
+examples:
+  - title: Useful itertools for AI data
+    code: |-
+      from itertools import chain, islice, groupby
+
+      pages = [["a", "b"], ["c"], ["d", "e"]]
+      print(list(chain.from_iterable(pages)))     # flatten
+
+      print(list(islice(range(100), 3)))          # first 3 of anything
+
+      rows = [("pdf", "d1"), ("pdf", "d2"), ("web", "d3")]
+      for source, group in groupby(rows, key=lambda r: r[0]):
+          print(source, [doc for _, doc in group])
+    out: |-
+      ['a', 'b', 'c', 'd', 'e']
+      [0, 1, 2]
+      pdf ['d1', 'd2']
+      web ['d3']
+  - title: enumerate and zip
+    code: |-
+      questions = ["2+2?", "Capital of France?"]
+      answers = ["4", "Paris"]
+      for i, (q, a) in enumerate(zip(questions, answers), start=1):
+          print(f"{i}. {q} -> {a}")
+    out: |-
+      1. 2+2? -> 4
+      2. Capital of France? -> Paris
+useCases:
+  - title: Eval loops
+    text: <code>zip(predictions, labels)</code> pairs model outputs with expected answers.
+  - title: Flatten search results
+    text: <code>chain</code> joins results from several retrievers into one stream.
+  - title: SDK pagination
+    text: Many SDKs return iterable objects that fetch the next page behind the scenes as you loop.
+pitfalls: []
+exercises:
+  - title: Manual loop
+    level: Beginner
+    q: Print each letter of <code>"abc"</code> using <code>iter()</code> and <code>next()</code> only, with no <code>for</code> loop.
+    hint: Catch <code>StopIteration</code> inside a <code>while True</code> loop.
+    solution: |-
+      it = iter("abc")
+      while True:
+          try:
+              print(next(it))
+          except StopIteration:
+              break
+    out: |-
+      a
+      b
+      c
+  - title: Countdown iterable
+    level: Intermediate
+    q: Write a class <code>Countdown(n)</code> that can be looped over <b>more than once</b>, counting from n down to 1.
+    hint: Make <code>__iter__</code> a generator method (use <code>yield</code> inside it). Then each loop gets a new iterator.
+    solution: |-
+      class Countdown:
+          def __init__(self, n):
+              self.n = n
+          def __iter__(self):
+              for i in range(self.n, 0, -1):
+                  yield i
+
+      c = Countdown(3)
+      print(list(c), list(c))
+    out: "[3, 2, 1] [3, 2, 1]"
+  - title: Sliding window
+    level: Advanced
+    q: "Write <code>windows(iterable, size)</code> that yields tuples of <code>size</code> consecutive items: <code>windows([1,2,3,4], 2)</code> gives (1,2), (2,3), (3,4). It must work on any iterable, including generators."
+    hint: Use <code>collections.deque(maxlen=size)</code>.
+    solution: |-
+      from collections import deque
+
+      def windows(iterable, size):
+          win = deque(maxlen=size)
+          for item in iterable:
+              win.append(item)
+              if len(win) == size:
+                  yield tuple(win)
+
+      print(list(windows(iter([1, 2, 3, 4]), 2)))
+    out: "[(1, 2), (2, 3), (3, 4)]"

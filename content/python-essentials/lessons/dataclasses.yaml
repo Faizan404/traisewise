@@ -1,0 +1,235 @@
+id: dataclasses
+title: Dataclasses
+summary: Write classes that mainly hold data, without the boilerplate.
+minutes: 20
+idea: |-
+  <p>Many classes exist only to hold some fields: a message, a document, a config. Writing <code>__init__</code>, <code>__repr__</code> and <code>__eq__</code> by hand for each one is boring and easy to get wrong.</p>
+  <p>The <code>@dataclass</code> decorator reads the fields you list (with type hints) and <strong>writes those methods for you</strong>.</p>
+  <ul>
+  <li>Give a field a default: <code>tokens: int = 0</code>.</li>
+  <li>For a list or dict default, use <code>field(default_factory=list)</code>. This gives each object its own new list.</li>
+  <li><code>@dataclass(frozen=True)</code> makes objects read-only (and hashable, so they can be dict keys).</li>
+  <li><code>__post_init__</code> runs after the generated <code>__init__</code>, for extra checks.</li>
+  </ul>
+  <p>Dataclasses do <strong>not</strong> check types at runtime. <code>Message(role=5)</code> works fine. When you need real validation (for example on LLM output), use Pydantic, which you will learn later in this module.</p>
+analogy: A dataclass is a form template. You list the fields once, and Python prints the blank form, the summary page and the comparison checklist for you.
+keyPoints:
+  - "Type hints are required: a name without a hint is not a field."
+  - Fields with defaults must come after fields without defaults.
+  - Use <code>slots=True</code> (Python 3.10+) for lower memory when you create many objects.
+viz:
+  - name: What @dataclass writes
+    code: |-
+      from dataclasses import dataclass
+
+      @dataclass
+      class Message:
+          role: str
+          content: str
+          tokens: int = 0
+
+      m = Message("user", "hi")
+      print(m)
+    steps:
+      - line: [3, 7]
+        say: You only list the fields with their types.
+        do:
+          - [frame, C, 30, 30, 260, 180, class Message]
+          - [box, f1, 50, 70, "role: str"]
+          - [box, f2, 50, 120, "content: str"]
+          - [box, f3, 50, 170, "tokens: int = 0"]
+          - [set, C, {h: 230}]
+      - line: 3
+        say: The decorator reads those fields from the class...
+        hl: f1 f2 f3
+        do:
+          - [chip, d, 330, 40, "@dataclass reads __annotations__"]
+      - line: 3
+        say: ...and generates real methods, added to the class.
+        do:
+          - [box, g1, 330, 100, "def __init__(role, content, tokens=0)"]
+          - [box, g2, 330, 160, def __repr__(self)]
+          - [box, g3, 330, 220, "def __eq__(self, other)"]
+          - [cls, g1 g2 g3, ok]
+      - line: 9
+        say: The generated <code>__init__</code> fills each field. <code>tokens</code> uses its default.
+        do:
+          - [box, obj, 120, 320, 'Message(role="user", content="hi", tokens=0)']
+          - [var, m, 40, 320, m]
+          - [link, m, obj]
+      - line: 10
+        say: The generated <code>__repr__</code> gives a clear printout.
+        out: Message(role='user', content='hi', tokens=0)
+        hl: g2
+  - name: frozen and default_factory
+    code: |-
+      from dataclasses import dataclass, field
+
+      @dataclass(frozen=True)
+      class Config:
+          model: str
+          tags: list = field(default_factory=list)
+
+      a = Config("small")
+      b = Config("small")
+      a.model = "big"
+    steps:
+      - line: [3, 6]
+        say: "<code>default_factory=list</code> means: call <code>list()</code> to make a <b>new</b> list for every object."
+        do:
+          - [box, cls, 40, 50, Config  (frozen)]
+      - line: 8
+        say: Object <code>a</code> gets its own empty list.
+        do:
+          - [box, A, 40, 150, Config(model="small")]
+          - [box, la, 330, 150, "[]  (list #1)"]
+          - [link, A, la, tags]
+      - line: 9
+        say: Object <code>b</code> gets a different list. No sharing, unlike a mutable default.
+        do:
+          - [box, B, 40, 230, Config(model="small")]
+          - [box, lb, 330, 230, "[]  (list #2)"]
+          - [link, B, lb, tags]
+          - [cls, la lb, ok]
+      - line: 10
+        say: The class is frozen, so changing a field raises <code>FrozenInstanceError</code>. Safe to share settings across your app.
+        out: "dataclasses.FrozenInstanceError: cannot assign to field 'model'"
+        do:
+          - [cls, A, err]
+          - [note, n, 40, 320, a.model = "big"  is not allowed]
+behind:
+  text: |-
+    <p>A decorator is just a function that receives the class and returns it. <code>@dataclass</code> looks at <code>Message.__annotations__</code>, which is a dict like <code>{"role": str, "content": str, "tokens": int}</code>.</p>
+    <p>It then <strong>writes Python source code as a string</strong> for <code>__init__</code>, <code>__repr__</code> and <code>__eq__</code>, runs it with <code>exec</code>, and attaches the new functions to the class. After that, the class is a normal class: there is no runtime cost when you use it.</p>
+  viz:
+    - name: From annotations to code
+      code: |-
+        @dataclass
+        class Message:
+            role: str
+            tokens: int = 0
+      steps:
+        - line: [2, 4]
+          say: Python builds the class normally. Type hints are saved in <code>__annotations__</code>.
+          do:
+            - [box, ann, 40, 50, '__annotations__ = {"role": str, "tokens": int}']
+        - line: 1
+          say: The decorator loops over the fields and writes source code as text.
+          do:
+            - [frame, src, 40, 130, 600, 130, generated source (a string)]
+            - [
+                note,
+                code,
+                60,
+                165,
+                "def __init__(self, role, tokens=0):
+
+                  \    self.role = role
+
+                  \    self.tokens = tokens"
+              ]
+            - [link, ann, src]
+        - line: 1
+          say: It runs that text with <code>exec</code> and sets <code>Message.__init__</code> to the new function.
+          do:
+            - [box, set, 40, 310, Message.__init__ = <generated function>]
+            - [link, src, set]
+            - [cls, set, ok]
+examples:
+  - title: A retrieved document
+    code: |-
+      from dataclasses import dataclass, field, asdict
+
+      @dataclass
+      class Document:
+          id: str
+          text: str
+          score: float = 0.0
+          metadata: dict = field(default_factory=dict)
+
+          def __post_init__(self):
+              if not 0 <= self.score <= 1:
+                  raise ValueError("score must be between 0 and 1")
+
+      d = Document("d1", "Python is great", 0.82, {"source": "wiki"})
+      print(d)
+      print(asdict(d))          # ready for json.dumps
+      print(d == Document("d1", "Python is great", 0.82, {"source": "wiki"}))
+    out: |-
+      Document(id='d1', text='Python is great', score=0.82, metadata={'source': 'wiki'})
+      {'id': 'd1', 'text': 'Python is great', 'score': 0.82, 'metadata': {'source': 'wiki'}}
+      True
+  - title: Sorting with order=True
+    code: |-
+      from dataclasses import dataclass
+
+      @dataclass(order=True, frozen=True)
+      class Ranked:
+          score: float
+          doc_id: str
+
+      hits = [Ranked(0.4, "a"), Ranked(0.9, "b"), Ranked(0.7, "c")]
+      print(max(hits).doc_id, sorted(hits)[0].doc_id)
+    out: b a
+useCases:
+  - title: Internal records
+    text: Represent chunks, embeddings, search hits and eval results inside your own code.
+  - title: Immutable config
+    text: A frozen dataclass for app settings that nothing can change by accident.
+  - title: Agent steps
+    text: Store each step of an agent run (thought, tool, result) as a dataclass for logging and replay.
+pitfalls:
+  - bad: "<code>tags: list = []</code> in a dataclass. Python raises <code>ValueError: mutable default</code>."
+    good: "<code>tags: list = field(default_factory=list)</code>"
+  - bad: Using a dataclass to parse untrusted JSON from an LLM.
+    good: Use a Pydantic model. It validates and converts types.
+exercises:
+  - title: Message dataclass
+    level: Beginner
+    q: Create a dataclass <code>ChatMessage</code> with <code>role</code>, <code>content</code> and <code>tokens</code> (default 0). Create two equal messages and compare them.
+    hint: <code>@dataclass</code> gives you <code>__eq__</code> for free.
+    solution: |-
+      from dataclasses import dataclass
+
+      @dataclass
+      class ChatMessage:
+          role: str
+          content: str
+          tokens: int = 0
+
+      print(ChatMessage("user", "hi") == ChatMessage("user", "hi"))
+    out: "True"
+  - title: Computed field
+    level: Intermediate
+    q: Add a field <code>word_count</code> to a dataclass that is computed from <code>content</code> and is not passed to <code>__init__</code>.
+    hint: Use <code>field(init=False)</code> and set it in <code>__post_init__</code>.
+    solution: |-
+      from dataclasses import dataclass, field
+
+      @dataclass
+      class Note:
+          content: str
+          word_count: int = field(init=False)
+
+          def __post_init__(self):
+              self.word_count = len(self.content.split())
+
+      print(Note("one two three"))
+    out: Note(content='one two three', word_count=3)
+  - title: Hashable cache key
+    level: Advanced
+    q: Use a frozen dataclass <code>CacheKey(model, prompt, temperature)</code> as a dict key for an LLM response cache. Why does it need <code>frozen=True</code>?
+    hint: Dict keys need <code>__hash__</code>. Regular dataclasses set <code>__hash__ = None</code> when <code>eq=True</code>.
+    solution: |-
+      from dataclasses import dataclass
+
+      @dataclass(frozen=True)
+      class CacheKey:
+          model: str
+          prompt: str
+          temperature: float
+
+      cache = {CacheKey("small", "hi", 0.0): "Hello!"}
+      print(cache[CacheKey("small", "hi", 0.0)])
+      # frozen=True makes the object immutable, so Python can safely generate __hash__.
+    out: Hello!

@@ -1,0 +1,322 @@
+id: data-structures
+title: Data structures and comprehensions
+summary: "Lists, dicts, sets and tuples: the four containers that hold every prompt, message and result."
+minutes: 35
+idea: |-
+  <p>A data structure is a box that holds many values. Python gives you four main ones. Each one is good at a different job.</p>
+  <ul>
+  <li><strong>List</strong> <code>[1, 2, 3]</code>: values in order. You can add, remove and change items. Use it for chat history or a batch of prompts.</li>
+  <li><strong>Dict</strong> <code>{"model": "small"}</code>: pairs of key and value. You find a value by its key, very fast. Use it for settings, JSON data and API payloads.</li>
+  <li><strong>Set</strong> <code>{"ai", "ml"}</code>: unique values with no order. Duplicates disappear. Use it to remove repeats or check "is this inside?" quickly.</li>
+  <li><strong>Tuple</strong> <code>("user", "hi")</code>: like a list, but it cannot change after you create it. Use it for fixed records, or as a dict key.</li>
+  </ul>
+  <p>A <strong>comprehension</strong> is a short way to build a new list, dict or set from another collection. It reads like a sentence: "give me <em>this</em> for each item, if <em>that</em> is true".</p>
+analogy: "A list is a numbered queue of people. A dict is a phone book: you look up a name and get a number. A set is a guest list: each name appears once. A tuple is a printed receipt: you can read it, but not edit it."
+keyPoints:
+  - Lists and dicts can change (mutable). Tuples and strings cannot (immutable).
+  - Looking up a key in a dict or set is fast, no matter how big it gets.
+  - Searching for a value in a list checks items one by one, so it gets slower as the list grows.
+  - Only immutable values (strings, numbers, tuples) can be dict keys or set items.
+viz:
+  - name: "List: order and change"
+    code: |-
+      prompts = ["hi", "summarize"]
+      prompts.append("translate")
+      prompts[0] = "hello"
+      last = prompts.pop()
+      print(prompts)
+    steps:
+      - line: 1
+        say: Python creates a <b>list object</b> with two items. The name <code>prompts</code> points to it.
+        do:
+          - [var, p, 30, 82, prompts]
+          - [frame, L, 150, 40, 500, 120, list object]
+          - [box, s0, 172, 82, '"hi"', 120, 0]
+          - [box, s1, 300, 82, '"summarize"', 120, 1]
+          - [link, p, L]
+      - line: 2
+        say: "<code>append</code> adds an item at the end. Each item gets the next index: 0, 1, 2."
+        hl: s2
+        do:
+          - [box, s2, 428, 82, '"translate"', 120, 2]
+      - line: 3
+        say: Lists are <b>mutable</b>. Index 0 now holds a new value. The list itself is the same object.
+        hl: s0
+        do:
+          - [set, s0, {label: '"hello"'}]
+      - line: 4
+        say: <code>pop()</code> removes the last item and hands it back. Now <code>last</code> points to it.
+        do:
+          - [move, s2, 428, 250]
+          - [var, last, 330, 250, last]
+          - [link, last, s2]
+          - [note, n1, 428, 300, removed from the list]
+      - line: 5
+        say: Printing shows what is left, in order.
+        out: "['hello', 'summarize']"
+        hl: s0 s1
+  - name: "Dict: find by key"
+    code: |-
+      cfg = {"model": "claude", "temp": 0.2}
+      cfg["max_tokens"] = 500
+      print(cfg["temp"])
+      print(cfg.get("top_p", 1.0))
+    steps:
+      - line: 1
+        say: A dict stores <b>key → value</b> pairs. Each key points to its value.
+        do:
+          - [var, c, 30, 60, cfg]
+          - [frame, D, 130, 30, 520, 230, dict object]
+          - [link, c, D]
+          - [box, k0, 160, 70, '"model"']
+          - [box, v0, 400, 70, '"claude"']
+          - [link, k0, v0]
+          - [box, k1, 160, 130, '"temp"']
+          - [box, v1, 400, 130, "0.2"]
+          - [link, k1, v1]
+      - line: 2
+        say: Assigning to a new key adds a pair. If the key already existed, its value would be replaced.
+        hl: k2 v2
+        do:
+          - [box, k2, 160, 190, '"max_tokens"']
+          - [box, v2, 400, 190, "500"]
+          - [link, k2, v2]
+      - line: 3
+        say: Python jumps straight to the key <code>"temp"</code>. It does not scan the other keys.
+        out: "0.2"
+        hl: k1 v1
+      - line: 4
+        say: <code>"top_p"</code> is not there. <code>cfg["top_p"]</code> would raise <code>KeyError</code>. <code>.get()</code> returns the default instead.
+        out: "1.0"
+        do:
+          - [chip, miss, 160, 300, '"top_p"']
+          - [cls, miss, err]
+          - [note, n, 250, 302, "not found, so return the default 1.0"]
+  - name: "Set: no duplicates"
+    code: |-
+      tags = {"ai", "ml"}
+      tags.add("ai")
+      tags.add("nlp")
+      print("ml" in tags)
+    steps:
+      - line: 1
+        say: A set keeps only unique values, with no fixed order.
+        do:
+          - [var, t, 30, 70, tags]
+          - [frame, S, 130, 40, 380, 120, set object]
+          - [link, t, S]
+          - [box, a, 160, 85, '"ai"']
+          - [box, b, 250, 85, '"ml"']
+      - line: 2
+        say: <code>"ai"</code> is already inside. Adding it again does nothing. No error, no copy.
+        do:
+          - [chip, dup, 180, 240, '"ai"']
+          - [cls, dup, err]
+          - [note, n, 250, 242, "already in the set, ignored"]
+      - line: 3
+        say: A new value is added.
+        hl: c
+        do:
+          - [del, dup n]
+          - [box, c, 340, 85, '"nlp"']
+      - line: 4
+        say: Membership checks with <code>in</code> are instant for sets, even with millions of items.
+        out: "True"
+        hl: b
+  - name: List comprehension
+    code: |-
+      words = ["hello", "AI", "agent"]
+      result = [w.upper() for w in words if len(w) > 2]
+      print(result)
+    steps:
+      - line: 1
+        say: We start with a list of three words.
+        do:
+          - [var, w, 30, 50, words]
+          - [box, w0, 140, 50, '"hello"', 96, 0]
+          - [box, w1, 246, 50, '"AI"', 96, 1]
+          - [box, w2, 352, 50, '"agent"', 96, 2]
+          - [frame, M, 140, 130, 420, 90, for w in words  if len(w) > 2  →  w.upper()]
+          - [var, r, 30, 280, result]
+          - [frame, R, 140, 255, 420, 90, new list]
+      - line: 2
+        say: Take the first word. Its length is 5, so it passes the test and becomes <code>"HELLO"</code>.
+        hl: w0
+        do:
+          - [note, m, 160, 172, 'len("hello") = 5, keep it']
+          - [box, r0, 160, 285, '"HELLO"']
+      - line: 2
+        say: Next word. Length 2 fails the <code>if</code>, so it is skipped.
+        hl: w1
+        do:
+          - [cls, w1, err]
+          - [set, m, {label: 'len("AI") = 2, skip it'}]
+      - line: 2
+        say: Last word passes and is added. The original list is not changed.
+        hl: w2
+        do:
+          - [set, m, {label: 'len("agent") = 5, keep it'}]
+          - [box, r1, 270, 285, '"AGENT"']
+      - line: 3
+        say: One line built a filtered, transformed list.
+        out: "['HELLO', 'AGENT']"
+        do:
+          - [del, m]
+          - [link, r, R]
+behind:
+  text: |-
+    <p><strong>A list</strong> is a row of pointers in memory. Python saves some extra empty slots at the end, so <code>append</code> is usually instant. Inserting at the front is slow, because every pointer must move one step.</p>
+    <p><strong>A dict</strong> (and a set) is a <em>hash table</em>. Python runs <code>hash(key)</code> to get a big number, then uses it to pick a slot. To find the key later, it does the same math and jumps right to the slot. That is why lookups stay fast as the dict grows, and why keys must be immutable: if a key changed, its hash would change and Python could not find it again.</p>
+    <p>Since Python 3.7, dicts also remember the order you inserted keys.</p>
+  viz:
+    - name: How a dict finds a key
+      code: |-
+        cfg = {}
+        cfg["model"] = "claude"
+        cfg["temp"] = 0.2
+        cfg["model"]  # lookup
+      steps:
+        - line: 1
+          say: An empty dict starts with a small table of slots (8 here).
+          do:
+            - [note, t, 40, 225, hash table slots]
+            - [box, b0, 40, 250, "", 70, 0]
+            - [box, b1, 116, 250, "", 70, 1]
+            - [box, b2, 192, 250, "", 70, 2]
+            - [box, b3, 268, 250, "", 70, 3]
+            - [box, b4, 344, 250, "", 70, 4]
+            - [box, b5, 420, 250, "", 70, 5]
+            - [box, b6, 496, 250, "", 70, 6]
+            - [box, b7, 572, 250, "", 70, 7]
+        - line: 2
+          say: Python computes <code>hash("model")</code>, a big number. Then it takes the remainder after dividing by 8. That gives slot 3.
+          do:
+            - [chip, h, 40, 60, hash("model")]
+            - [box, num, 210, 54, 7302948211 % 8 = 3]
+            - [link, h, num]
+        - line: 2
+          say: The key and value are stored in slot 3.
+          hl: b3
+          do:
+            - [set, b3, {label: model}]
+            - [link, num, b3, "", hl]
+            - [cls, b3, ok]
+        - line: 3
+          say: Same steps for <code>"temp"</code>. Its hash lands in slot 6.
+          do:
+            - [unlink, num, b3]
+            - [set, h, {label: hash("temp")}]
+            - [set, num, {label: 9188237115 % 8 = 6}]
+            - [set, b6, {label: temp}]
+            - [cls, b6, ok]
+            - [link, num, b6, "", hl]
+        - line: 4
+          say: To read a key, Python hashes it again and jumps straight to slot 3. No scanning. This is called <b>O(1)</b> lookup on average.
+          hl: b3
+          do:
+            - [unlink, num, b6]
+            - [set, h, {label: hash("model")}]
+            - [set, num, {label: 7302948211 % 8 = 3}]
+            - [link, num, b3, jump, hl]
+examples:
+  - title: Chat history as a list of dicts
+    text: "Almost every LLM API takes messages in this exact shape: a list (order matters) of dicts (named fields)."
+    code: |-
+      messages = [
+          {"role": "system", "content": "You are a helpful tutor."},
+          {"role": "user", "content": "What is a tuple?"},
+      ]
+      messages.append({"role": "assistant", "content": "A list you cannot change."})
+
+      for m in messages:
+          print(f"{m['role']:>9}: {m['content']}")
+    out: |2-
+         system: You are a helpful tutor.
+           user: What is a tuple?
+      assistant: A list you cannot change.
+  - title: Remove duplicate documents with a set
+    text: Retrieval often returns the same chunk twice. A set removes repeats. A dict keeps the order if you need it.
+    code: |-
+      chunk_ids = ["c1", "c7", "c1", "c3", "c7"]
+      unique = set(chunk_ids)                 # order is not kept
+      ordered = list(dict.fromkeys(chunk_ids))  # keeps first-seen order
+      print(unique)
+      print(ordered)
+    out: |-
+      {'c3', 'c1', 'c7'}
+      ['c1', 'c7', 'c3']
+  - title: Dict and set comprehensions
+    text: Build a lookup table in one line, or collect unique values.
+    code: |-
+      docs = [("doc1", 0.91), ("doc2", 0.42), ("doc3", 0.77)]
+      scores = {name: score for name, score in docs}
+      good = {name for name, score in docs if score > 0.5}
+      print(scores["doc3"], good)
+    out: 0.77 {'doc1', 'doc3'}
+  - title: Tuples for fixed records and unpacking
+    code: |-
+      point = ("doc1", 0.91)
+      name, score = point          # unpacking
+      cache = {("gpt", "hi"): "Hello!"}   # tuple as a dict key
+      print(name, score, cache[("gpt", "hi")])
+    out: doc1 0.91 Hello!
+useCases:
+  - title: Conversation memory
+    text: An agent keeps its history as a list of message dicts and sends it with every request.
+  - title: Request payloads
+    text: 'API bodies like <code>{"model": ..., "messages": ..., "temperature": ...}</code> are plain dicts that become JSON.'
+  - title: Deduplicating retrieval results
+    text: Sets drop repeated chunk IDs before you build the final prompt, saving tokens.
+  - title: Caching answers
+    text: A dict keyed by <code>(model, prompt)</code> tuples returns a saved answer instead of paying for a new call.
+pitfalls:
+  - bad: <code>if x in big_list</code> inside a loop. Each check scans the whole list.
+    good: "Convert once: <code>seen = set(big_list)</code>, then check <code>x in seen</code>."
+  - bad: <code>b = a</code> and expecting a copy of a list. Both names point to the same list.
+    good: Use <code>b = a.copy()</code> or <code>list(a)</code>. For nested data use <code>copy.deepcopy(a)</code>.
+  - bad: <code>cfg["key"]</code> when the key may be missing, which raises <code>KeyError</code>.
+    good: <code>cfg.get("key", default)</code> when missing keys are normal.
+exercises:
+  - title: Count words
+    level: Beginner
+    q: Given <code>text = "the cat and the hat"</code>, build a dict that maps each word to how many times it appears.
+    hint: Split the text into words. Use <code>counts.get(word, 0) + 1</code>, or look at <code>collections.Counter</code>.
+    solution: |-
+      text = "the cat and the hat"
+      counts = {}
+      for word in text.split():
+          counts[word] = counts.get(word, 0) + 1
+      print(counts)
+
+      # Shortcut
+      from collections import Counter
+      print(Counter(text.split()))
+    out: "{'the': 2, 'cat': 1, 'and': 1, 'hat': 1}"
+  - title: Filter messages
+    level: Intermediate
+    q: From a list of message dicts, use one comprehension to get the <code>content</code> of only the user messages.
+    starter: |-
+      messages = [
+          {"role": "system", "content": "Be brief."},
+          {"role": "user", "content": "Hi"},
+          {"role": "assistant", "content": "Hello!"},
+          {"role": "user", "content": "Explain sets"},
+      ]
+    hint: 'Pattern: <code>[m["content"] for m in messages if ...]</code>'
+    solution: |-
+      user_texts = [m["content"] for m in messages if m["role"] == "user"]
+      print(user_texts)
+    out: "['Hi', 'Explain sets']"
+  - title: Group by key
+    level: Advanced
+    q: 'Group documents by their <code>source</code> field into a dict of lists, like <code>{"wiki": ["d1", "d3"], "pdf": ["d2"]}</code>.'
+    starter: 'docs = [{"id": "d1", "source": "wiki"}, {"id": "d2", "source": "pdf"}, {"id": "d3", "source": "wiki"}]'
+    hint: Use <code>dict.setdefault(key, [])</code> or <code>collections.defaultdict(list)</code>.
+    solution: |-
+      from collections import defaultdict
+
+      groups = defaultdict(list)
+      for d in docs:
+          groups[d["source"]].append(d["id"])
+      print(dict(groups))
+    out: "{'wiki': ['d1', 'd3'], 'pdf': ['d2']}"

@@ -1,0 +1,244 @@
+id: async-generators
+title: Async generators and async for
+summary: Stream tokens to many users at once without blocking anyone.
+minutes: 25
+idea: |-
+  <p>An <strong>async generator</strong> is an <code>async def</code> function that uses <code>yield</code>. It produces values one at a time, and it can <code>await</code> between them.</p>
+  <p>You consume it with <code>async for</code>. Each step may wait (for the next chunk from the network), and while it waits, the event loop serves other tasks.</p>
+  <p>This is exactly how streaming LLM responses work in a web server: each user gets a stream of tokens, and one process can stream to hundreds of users at the same time.</p>
+analogy: A regular generator is a chef cooking one dish at a time for you. An async generator is a chef who, while the oven is heating for your dish, cooks something for another table.
+keyPoints:
+  - Use <code>async for</code> to loop and <code>async with</code> for async context managers.
+  - "Async comprehensions work too: <code>[t async for t in stream()]</code>."
+  - Always close streams properly. Use <code>async with</code> or <code>aclose()</code> to free connections.
+viz:
+  - name: Streaming with async for
+    outJoin: ""
+    code: |-
+      async def stream_tokens():
+          for tok in ["Hel", "lo", "!"]:
+              await asyncio.sleep(0.1)   # network wait
+              yield tok
+
+      async def main():
+          async for tok in stream_tokens():
+              print(tok, end="")
+    steps:
+      - line: 7
+        say: <code>async for</code> asks the async generator for its next value.
+        do:
+          - [frame, G, 30, 40, 290, 160, stream_tokens()]
+          - [frame, C, 380, 40, 270, 160, async for (consumer)]
+          - [box, loop, 280, 300, event loop, 120]
+      - line: 3
+        say: The generator awaits the network. Control goes back to the event loop, which can run other tasks.
+        do:
+          - [note, w, 50, 90, waiting for chunk...]
+          - [cls, G, warn]
+          - [link, G, loop, yields control, dim]
+      - line: 4
+        say: The chunk arrives. <code>yield</code> hands it to the consumer.
+        out: Hel
+        do:
+          - [unlink, G, loop]
+          - [cls, G, ""]
+          - [set, w, {label: got "Hel"}]
+          - [chip, t, 400, 90, '"Hel"']
+      - line: [3, 4]
+        say: Repeat for the next chunk. The user sees text appear gradually.
+        out: lo
+        do:
+          - [set, t, {label: '"lo"'}]
+          - [set, w, {label: got "lo"}]
+      - line: 4
+        say: Last chunk. Then the generator ends and the <code>async for</code> loop stops (via <code>StopAsyncIteration</code>).
+        out: "!"
+        do:
+          - [set, t, {label: '"!"'}]
+          - [set, w, {label: finished}]
+          - [cls, G, ok]
+  - name: Two users, one event loop
+    code: |-
+      async def handle(user):
+          async for tok in llm_stream(user):
+              await send(user, tok)
+
+      await asyncio.gather(handle("ana"), handle("ben"))
+    steps:
+      - line: 5
+        say: Two users ask a question at the same time. Each gets a task.
+        do:
+          - [note, ax, 30, 20, time →]
+          - [note, tk0, 102, 20, 0s]
+          - [note, tk1, 272, 20, 1s]
+          - [note, tk2, 442, 20, 2s]
+          - [note, tk3, 612, 20, 3s]
+          - [note, u0, 30, 70, ana]
+          - [note, u1, 30, 130, ben]
+      - line: 2
+        say: Ana's first token arrives and is sent. While waiting for her next token...
+        do:
+          - [chip, a0, 144, 66, tok]
+      - line: 2
+        say: ...Ben's first token is sent. The streams <b>interleave</b> on one thread.
+        do:
+          - [chip, b0, 178, 126, tok]
+          - [chip, a1, 229, 66, tok]
+          - [chip, b1, 263, 126, tok]
+      - line: 3
+        say: Both users see their answers stream in smoothly. Neither waits for the other.
+        do:
+          - [chip, a2, 314, 66, tok]
+          - [chip, b2, 331, 126, tok]
+          - [chip, a3, 399, 66, tok]
+          - [chip, b3, 450, 126, tok]
+          - [chip, a4, 500.99999999999994, 66, done]
+          - [chip, b4, 552, 126, done]
+          - [cls, a4 b4, ok]
+          - [note, n, 110, 200, "one process, one thread, many streams"]
+behind:
+  text: |-
+    <p>An async iterator has two methods: <code>__aiter__</code> (returns the iterator) and <code>__anext__</code> (returns an <em>awaitable</em> that gives the next value). When it is done, <code>__anext__</code> raises <code>StopAsyncIteration</code>.</p>
+    <p><code>async for x in it:</code> turns into: <code>x = await it.__anext__()</code> in a loop. Because there is an <code>await</code> for each item, the loop can switch to other tasks between items. An async generator function builds this object for you.</p>
+  viz:
+    - name: The async iteration protocol
+      code: |-
+        it = stream_tokens().__aiter__()
+        while True:
+            try:
+                tok = await it.__anext__()
+            except StopAsyncIteration:
+                break
+            print(tok)
+      steps:
+        - line: 1
+          say: Get the async iterator.
+          do:
+            - [box, it, 40, 60, async iterator]
+        - line: 4
+          say: <code>__anext__()</code> returns an awaitable. Awaiting it may pause this task.
+          do:
+            - [chip, aw, 260, 66, awaitable]
+            - [link, it, aw]
+            - [note, n, 260, 110, other tasks can run during this await]
+        - line: 4
+          say: When ready, the awaitable produces the next token.
+          do:
+            - [set, aw, {label: '"Hel"'}]
+            - [cls, aw, ok]
+        - line: [5, 6]
+          say: At the end, <code>StopAsyncIteration</code> ends the loop.
+          do:
+            - [set, aw, {label: StopAsyncIteration}]
+            - [cls, aw, err]
+examples:
+  - title: Streaming from the Anthropic SDK
+    code: |-
+      from anthropic import AsyncAnthropic
+
+      client = AsyncAnthropic()
+
+      async def stream_answer(question: str):
+          async with client.messages.stream(
+              model="claude-sonnet-5-5",
+              max_tokens=1024,
+              messages=[{"role": "user", "content": question}],
+          ) as stream:
+              async for text in stream.text_stream:
+                  yield text
+  - title: Transforming a stream on the fly
+    text: Async generators can be chained, just like regular ones.
+    code: |-
+      import asyncio
+
+      async def tokens():
+          for t in ["The ", "secret ", "is ", "42"]:
+              await asyncio.sleep(0.05)
+              yield t
+
+      async def redact(stream, words):
+          async for t in stream:
+              yield "[hidden] " if t.strip() in words else t
+
+      async def main():
+          out = [t async for t in redact(tokens(), {"42"})]
+          print("".join(out))
+
+      asyncio.run(main())
+    out: "The secret is [hidden] "
+useCases:
+  - title: Chat UIs
+    text: Stream tokens from the model through FastAPI to the browser as they are generated.
+  - title: Guardrails on streams
+    text: Check or redact text chunk by chunk before it reaches the user.
+  - title: Reading large async sources
+    text: Iterate over database cursors or paginated APIs without loading everything.
+pitfalls: []
+exercises:
+  - title: Async countdown
+    level: Beginner
+    q: Write an async generator <code>countdown(n)</code> that yields n down to 1, waiting 0.2 s between numbers, and print them with <code>async for</code>.
+    hint: <code>async def</code> + <code>yield</code> + <code>await asyncio.sleep</code>.
+    solution: |-
+      import asyncio
+
+      async def countdown(n):
+          for i in range(n, 0, -1):
+              await asyncio.sleep(0.2)
+              yield i
+
+      async def main():
+          async for i in countdown(3):
+              print(i)
+
+      asyncio.run(main())
+    out: |-
+      3
+      2
+      1
+  - title: Collect full text and timing
+    level: Intermediate
+    q: Consume a fake token stream. Record the time to the first token and the total time, and return both with the full text.
+    hint: Save <code>time.perf_counter()</code> at the start and when the first token arrives.
+    solution: |-
+      import asyncio, time
+
+      async def fake_stream():
+          await asyncio.sleep(0.3)          # model "thinking"
+          for t in ["Hi", " there", "!"]:
+              yield t
+              await asyncio.sleep(0.1)
+
+      async def measure(stream):
+          start = time.perf_counter()
+          first, parts = None, []
+          async for t in stream:
+              if first is None:
+                  first = time.perf_counter() - start
+              parts.append(t)
+          return "".join(parts), round(first, 2), round(time.perf_counter() - start, 2)
+
+      print(asyncio.run(measure(fake_stream())))
+    out: ('Hi there!', 0.3, 0.6)
+  - title: Merge two streams
+    level: Advanced
+    q: "Write <code>merge(a, b)</code>: an async generator that yields items from two async generators as soon as either produces one."
+    hint: Use an <code>asyncio.Queue</code>. Start one task per stream that puts items into the queue, plus a marker when done.
+    solution: |-
+      import asyncio
+
+      async def merge(*streams):
+          q, done = asyncio.Queue(), object()
+          async def pump(s):
+              async for item in s:
+                  await q.put(item)
+              await q.put(done)
+          tasks = [asyncio.create_task(pump(s)) for s in streams]
+          finished = 0
+          while finished < len(streams):
+              item = await q.get()
+              if item is done:
+                  finished += 1
+              else:
+                  yield item
+          await asyncio.gather(*tasks)

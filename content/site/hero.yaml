@@ -1,0 +1,69 @@
+scenario:
+  name: Streaming a model reply
+  outJoin: " "
+  code: |-
+    def stream(reply):
+        for word in reply.split():
+            yield word
+
+    for token in stream("Hi from your model"):
+        print(token, end=" ")
+  steps:
+    - line: 5
+      say: The loop asks <code>stream()</code> for its first value. Nothing has run inside the function yet.
+      do:
+        - [frame, gen, 30, 40, 300, 200, "generator: stream()"]
+        - [note, state, 46, 74, "state: created"]
+        - [frame, loop, 380, 40, 270, 200, for loop]
+        - [var, tok, 400, 90, token]
+        - [box, v, 490, 90, "?", 120]
+    - line: 2
+      say: Python runs the function until it reaches <code>yield</code>. It splits the reply into words.
+      hl: gen
+      do:
+        - [set, state, {label: "state: running"}]
+        - [chip, w0, 46, 110, Hi]
+        - [chip, w1, 92, 110, from]
+        - [chip, w2, 152, 110, your]
+        - [chip, w3, 212, 110, model]
+    - line: 3
+      say: <b>yield</b> hands one word out, then the function pauses right here. Its local variables stay alive.
+      do:
+        - [move, w0, 500, 160]
+        - [set, state, {label: "state: paused at yield"}]
+        - [cls, gen, warn]
+        - [set, v, {label: '"Hi"'}]
+        - [link, tok, v]
+    - line: 6
+      say: The loop body prints the token at once. The user sees text before the model has finished.
+      out: Hi
+      do:
+        - [del, w0]
+    - line: 3
+      say: "Next loop turn: the function wakes up where it paused and yields the next word."
+      hl: gen
+      do:
+        - [cls, gen, ""]
+        - [move, w1, 500, 160]
+        - [set, v, {label: '"from"'}]
+    - line: 6
+      say: Printed. Each word costs almost no memory, because only one is in flight.
+      out: from
+      do:
+        - [del, w1]
+    - line: 3
+      say: Same again for "your" and "model". This is how chat apps show replies word by word.
+      out: your
+      do:
+        - [del, w2]
+        - [move, w3, 500, 160]
+        - [set, v, {label: '"model"'}]
+    - line: 5
+      say: No words left, so the generator raises <code>StopIteration</code>. The <code>for</code> loop catches it and ends quietly.
+      out: model
+      do:
+        - [del, w3]
+        - [set, state, {label: "state: finished"}]
+        - [cls, gen, ok]
+        - [unlink, tok, v]
+        - [set, v, {label: done}]

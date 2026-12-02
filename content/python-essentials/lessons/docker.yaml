@@ -1,0 +1,177 @@
+id: docker
+title: Docker for Python apps
+summary: Package your AI service with its exact Python and dependencies, so it runs the same everywhere.
+minutes: 25
+idea: |-
+  <p>"It works on my machine" is a classic problem. <strong>Docker</strong> solves it by packaging your app together with the exact Python version, system libraries and packages into an <strong>image</strong>. A running image is a <strong>container</strong>.</p>
+  <ul>
+  <li>A <code>Dockerfile</code> is the recipe: start from a base image, install dependencies, copy code, set the start command.</li>
+  <li><code>docker build -t my-api .</code> builds the image. <code>docker run -p 8000:8000 my-api</code> runs it.</li>
+  <li>Secrets are passed at run time as environment variables (<code>-e</code> or <code>--env-file</code>), <strong>never</strong> copied into the image.</li>
+  <li><code>docker compose</code> runs several containers together: your API, Postgres with pgvector, Redis.</li>
+  </ul>
+analogy: An image is a frozen, ready-to-eat meal with every ingredient sealed inside. A container is that meal heated and served. Any kitchen (laptop, server, cloud) with a microwave (Docker) serves the same meal.
+keyPoints:
+  - Copy dependency files and install them <b>before</b> copying your code, so the dependency layer is cached.
+  - Use a slim base image and a non-root user.
+  - Add a <code>.dockerignore</code> for <code>.venv</code>, <code>.env</code> and <code>.git</code>.
+viz:
+  - name: Layers and the build cache
+    code: |-
+      FROM python:3.12-slim
+      WORKDIR /app
+      COPY pyproject.toml uv.lock ./
+      RUN pip install uv && uv sync --frozen --no-dev
+      COPY src/ ./src
+      CMD ["uv", "run", "uvicorn", "src.app:app", "--host", "0.0.0.0"]
+    steps:
+      - line: 1
+        say: Each instruction creates a <b>layer</b> stacked on the one before. The base image comes first.
+        do:
+          - [box, L1, 160, 320, python:3.12-slim, 360]
+      - line: [2, 3]
+        say: Then the dependency files are copied in...
+        do:
+          - [box, L2, 160, 270, COPY pyproject.toml uv.lock, 360]
+      - line: 4
+        say: ...and dependencies are installed. This is the slow step (it can take minutes).
+        do:
+          - [box, L3, 160, 220, RUN uv sync  (slow), 360]
+          - [cls, L3, warn]
+      - line: 5
+        say: Your code is copied <b>last</b>, because it changes most often.
+        do:
+          - [box, L4, 160, 170, COPY src/, 360]
+      - line: 5
+        say: Next build, you only changed code. Docker reuses the cached layers below and rebuilds only the top one. Seconds instead of minutes.
+        do:
+          - [cls, L1 L2 L3, ok]
+          - [note, n1, 530, 270, cached]
+          - [cls, L4, hl]
+          - [note, n2, 530, 176, rebuilt]
+behind:
+  text: |-
+    <p>A container is not a virtual machine. It is a normal process on the host, isolated using Linux kernel features: <strong>namespaces</strong> give it its own view of files, processes and network, and <strong>cgroups</strong> limit its CPU and memory. That is why containers start in under a second.</p>
+    <p>An image is a stack of read-only layers. Each layer stores only the file changes from its instruction. When a container runs, Docker adds a thin writable layer on top. Change any instruction, and that layer and every layer above it must be rebuilt.</p>
+  viz:
+    - name: Image to running container
+      code: docker run -p 8000:8000 --env-file .env my-api
+      steps:
+        - line: 1
+          say: The image is read-only layers.
+          do:
+            - [frame, img, 30, 60, 260, 200, image my-api]
+            - [box, i1, 50, 200, base + deps, 220]
+            - [box, i2, 50, 150, your code, 220]
+            - [box, i3, 50, 100, CMD uvicorn, 220]
+        - line: 1
+          say: "Docker starts a container: the layers plus a writable top layer, running as an isolated process."
+          do:
+            - [frame, ct, 360, 60, 290, 200, container (isolated process)]
+            - [box, w, 380, 100, writable layer, 250]
+            - [box, pr, 380, 160, uvicorn on :8000, 250]
+            - [link, img, ct]
+        - line: 1
+          say: Secrets come in as environment variables at run time. Port 8000 on the host is forwarded to the container.
+          do:
+            - [chip, env, 380, 300, ANTHROPIC_API_KEY=...]
+            - [link, env, ct]
+            - [chip, port, 120, 300, localhost:8000]
+            - [link, port, pr, "", ok]
+            - [cls, pr, ok]
+examples:
+  - title: A production-ready Dockerfile with uv
+    lang: dockerfile
+    file: Dockerfile
+    code: |-
+      FROM python:3.12-slim AS base
+      COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+      ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_COMPILE_BYTECODE=1
+      WORKDIR /app
+
+      # 1) dependencies (cached unless the lock file changes)
+      COPY pyproject.toml uv.lock ./
+      RUN uv sync --frozen --no-dev --no-install-project
+
+      # 2) application code
+      COPY src/ ./src/
+      RUN uv sync --frozen --no-dev
+
+      # 3) run as a non-root user
+      RUN useradd --create-home appuser
+      USER appuser
+      EXPOSE 8000
+      CMD ["uv", "run", "uvicorn", "src.app:app", "--host", "0.0.0.0", "--port", "8000"]
+  - title: API plus Postgres with pgvector
+    lang: yaml
+    file: compose.yaml
+    code: |-
+      services:
+        api:
+          build: .
+          ports: ["8000:8000"]
+          env_file: .env
+          environment:
+            DATABASE_URL: postgresql+asyncpg://app:app@db:5432/app
+          depends_on: [db]
+        db:
+          image: pgvector/pgvector:pg17
+          environment:
+            POSTGRES_USER: app
+            POSTGRES_PASSWORD: app
+            POSTGRES_DB: app
+          volumes: ["pgdata:/var/lib/postgresql/data"]
+      volumes:
+        pgdata:
+
+      # docker compose up --build
+useCases:
+  - title: Deploying AI APIs
+    text: Most cloud platforms (Cloud Run, ECS, Fly, Kubernetes) run your service from a Docker image.
+  - title: Local stacks
+    text: Spin up Postgres with pgvector, Redis and your API with one command.
+  - title: Sandboxed code execution
+    text: Agents that run generated code do it inside short-lived containers for safety.
+pitfalls:
+  - bad: <code>COPY . .</code> before installing dependencies. Any code change reinstalls everything.
+    good: Copy lock files, install, then copy code.
+  - bad: Baking <code>.env</code> or API keys into the image.
+    good: Pass them at run time, and list <code>.env</code> in <code>.dockerignore</code>.
+exercises:
+  - title: Containerize a script
+    level: Beginner
+    q: Write a Dockerfile for a single file <code>main.py</code> that prints "hello from docker".
+    hint: <code>FROM</code>, <code>COPY</code>, <code>CMD</code>.
+    solution: |-
+      # Dockerfile
+      # FROM python:3.12-slim
+      # WORKDIR /app
+      # COPY main.py .
+      # CMD ["python", "main.py"]
+
+      # docker build -t hello . && docker run --rm hello
+  - title: .dockerignore
+    level: Intermediate
+    q: List what should go in <code>.dockerignore</code> for a typical AI project, and explain why each matters.
+    hint: Think about size, speed and secrets.
+    solution: |-
+      # .dockerignore
+      # .venv/          -> large, and built for your machine, not the container
+      # .env            -> secrets must never enter the image
+      # .git/           -> large and not needed at runtime
+      # __pycache__/    -> generated files
+      # data/, *.ipynb  -> datasets and notebooks bloat the image
+      # tests/          -> optional, if you do not run tests in the image
+  - title: Health check
+    level: Advanced
+    q: Add a <code>/health</code> endpoint to your FastAPI app and a <code>HEALTHCHECK</code> to the Dockerfile that calls it every 30 seconds.
+    hint: The slim image has no curl. Use Python itself to make the request.
+    solution: |-
+      # Dockerfile
+      # HEALTHCHECK --interval=30s --timeout=3s --retries=3 \
+      #   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status == 200 else 1)"
+
+      # app.py
+      # @app.get("/health")
+      # async def health():
+      #     return {"status": "ok"}

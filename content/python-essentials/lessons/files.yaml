@@ -1,0 +1,273 @@
+id: files
+title: File I/O, context managers, pathlib and JSON
+summary: Read and write files safely, build paths that work everywhere, and move data in and out of JSON.
+minutes: 30
+idea: |-
+  <p>AI apps read prompts, documents and datasets from disk, and save results, logs and caches. Three tools make this easy and safe.</p>
+  <ul>
+  <li><strong>pathlib</strong>: <code>Path("data") / "file.json"</code> builds paths with <code>/</code>. It works on Windows, Mac and Linux.</li>
+  <li><strong>with</strong> (a context manager): <code>with open(path) as f:</code> opens the file and <strong>always closes it</strong> at the end, even if an error happens inside.</li>
+  <li><strong>json</strong>: <code>json.dumps</code> turns Python data into a JSON string. <code>json.loads</code> turns a JSON string back into Python data. <code>dump</code>/<code>load</code> (no "s") work with files.</li>
+  </ul>
+  <p>Always pass <code>encoding="utf-8"</code> when reading or writing text, so emojis and other languages work the same everywhere.</p>
+analogy: A context manager is like a library book with an automatic return. You borrow it at the start of the <code>with</code> block, and it goes back on the shelf when the block ends, whatever happens.
+keyPoints:
+  - <code>with</code> calls <code>__enter__</code> at the start and <code>__exit__</code> at the end.
+  - JSON has no tuples, sets or dates. Convert them first.
+  - For big files, read line by line instead of loading everything into memory.
+viz:
+  - name: with open() always closes
+    code: |-
+      from pathlib import Path
+      import json
+
+      path = Path("data") / "chat.json"
+      with path.open("w", encoding="utf-8") as f:
+          json.dump({"role": "user"}, f)
+      print(f.closed)
+    steps:
+      - line: 4
+        say: The <code>/</code> operator joins path parts. Python uses the right separator for your system.
+        do:
+          - [var, p, 40, 50, path]
+          - [box, pv, 140, 50, Path("data/chat.json")]
+          - [link, p, pv]
+      - line: 5
+        say: <code>with</code> calls <code>__enter__</code>. The operating system opens the file and gives back a handle.
+        do:
+          - [frame, W, 30, 120, 620, 150, inside the with block]
+          - [var, f, 50, 160, f]
+          - [box, fh, 130, 160, "file handle: OPEN"]
+          - [cls, fh, warn]
+          - [link, f, fh]
+          - [box, disk, 430, 300, "disk: chat.json"]
+      - line: 6
+        say: <code>json.dump</code> converts the dict to JSON text and writes it through the handle.
+        do:
+          - [chip, data, 330, 166, '{"role": "user"}']
+          - [link, fh, disk, write, hl]
+      - line: 6
+        say: The block ends. <code>__exit__</code> runs and closes the file, flushing data to disk.
+        do:
+          - [del, data W]
+          - [set, fh, {label: "file handle: CLOSED"}]
+          - [cls, fh, ok]
+          - [unlink, fh, disk]
+          - [set, disk, {label: "disk: chat.json (saved)"}]
+          - [cls, disk, ok]
+      - line: 7
+        say: The file is closed for sure, without calling <code>f.close()</code> yourself.
+        out: "True"
+  - name: Error inside with
+    code: |-
+      with open("out.txt", "w") as f:
+          f.write("partial ")
+          raise ValueError("boom")
+      # __exit__ still runs
+    steps:
+      - line: 1
+        say: The file opens.
+        do:
+          - [box, fh, 60, 60, "file handle: OPEN", 220]
+          - [cls, fh, warn]
+      - line: 2
+        say: Some text is written.
+        do:
+          - [chip, w, 330, 66, '"partial "']
+      - line: 3
+        say: An error is raised in the middle of the block.
+        do:
+          - [chip, x, 60, 160, ValueError]
+          - [cls, x, err]
+      - line: 4
+        say: Before the error leaves the block, <code>__exit__</code> runs and closes the file. No leaked file handles.
+        do:
+          - [set, fh, {label: "file handle: CLOSED"}]
+          - [cls, fh, ok]
+          - [
+              note,
+              n,
+              60,
+              230,
+              "__exit__(ValueError, ...) closes the file,
+
+                then the error keeps going up"
+            ]
+          - [move, x, 60, 320]
+  - name: JSON round trip
+    code: |-
+      import json
+      data = {"ok": True, "score": None, "tags": ("a", "b")}
+      text = json.dumps(data)
+      back = json.loads(text)
+      print(text)
+      print(back["tags"])
+    steps:
+      - line: 2
+        say: A Python dict with a bool, a None and a tuple.
+        do:
+          - [frame, py, 30, 40, 280, 160, Python]
+          - [box, a, 50, 80, "True"]
+          - [box, b, 50, 140, None]
+          - [box, c, 160, 80, '("a", "b")']
+      - line: 3
+        say: <code>dumps</code> converts each value to its JSON form. Note the changes.
+        do:
+          - [frame, js, 370, 40, 280, 160, JSON text]
+          - [box, a2, 390, 80, "true"]
+          - [box, b2, 390, 140, "null"]
+          - [box, c2, 500, 80, '["a", "b"]']
+          - [link, a, a2]
+          - [link, b, b2]
+          - [link, c, c2]
+      - line: 4
+        say: <code>loads</code> converts back. But JSON has no tuples, so you get a <b>list</b>.
+        do:
+          - [frame, py2, 30, 250, 280, 120, Python again]
+          - [box, c3, 50, 300, '["a", "b"]  (list!)']
+          - [cls, c3, warn]
+          - [link, c2, c3]
+      - line: [5, 6]
+        say: Keep this in mind when you compare data after saving and loading it.
+        out: |-
+          {"ok": true, "score": null, "tags": ["a", "b"]}
+          ['a', 'b']
+behind:
+  text: |-
+    <p>Any object with <code>__enter__</code> and <code>__exit__</code> methods can be used with <code>with</code>. Python runs it like this:</p>
+    <ol><li>Call <code>obj.__enter__()</code>. Its return value goes to the name after <code>as</code>.</li>
+    <li>Run the block.</li>
+    <li>Call <code>obj.__exit__(type, value, traceback)</code>. If there was no error, all three are <code>None</code>. If <code>__exit__</code> returns <code>True</code>, the error is swallowed.</li></ol>
+    <p>The <code>@contextmanager</code> decorator from <code>contextlib</code> lets you write one with a generator: code before <code>yield</code> is the setup, code after it is the cleanup.</p>
+  viz:
+    - name: Your own context manager
+      code: |-
+        import time
+        from contextlib import contextmanager
+
+        @contextmanager
+        def timer(label):
+            start = time.perf_counter()
+            yield
+            print(label, round(time.perf_counter() - start, 2))
+
+        with timer("llm call"):
+            time.sleep(1.2)
+      steps:
+        - line: 10
+          say: <code>with timer(...)</code> calls <code>__enter__</code>, which starts the generator.
+          do:
+            - [frame, G, 30, 40, 300, 220, timer() generator]
+            - [frame, B, 370, 40, 280, 220, with block]
+        - line: [6, 7]
+          say: "Setup runs: the start time is saved. The generator pauses at <code>yield</code>."
+          do:
+            - [box, s, 50, 90, start = 1000.00]
+            - [note, p, 50, 150, paused at yield]
+            - [cls, G, warn]
+        - line: 11
+          say: Now the block body runs. This could be your LLM call.
+          do:
+            - [box, w, 390, 90, sleep(1.2)]
+            - [cls, B, hl]
+        - line: 8
+          say: The block ends. <code>__exit__</code> resumes the generator after <code>yield</code>, so the cleanup code runs.
+          out: llm call 1.2
+          do:
+            - [cls, B, ""]
+            - [cls, G, ok]
+            - [set, p, {label: "resumed: print elapsed time"}]
+examples:
+  - title: Load prompts from a folder
+    code: |-
+      from pathlib import Path
+
+      prompts_dir = Path(__file__).parent / "prompts"
+      prompts = {
+          p.stem: p.read_text(encoding="utf-8")
+          for p in sorted(prompts_dir.glob("*.txt"))
+      }
+      # {"summarize": "...", "translate": "..."}
+  - title: Stream a large JSONL dataset
+    text: JSON Lines puts one JSON object on each line. Reading line by line keeps memory low, even for gigabyte files.
+    code: |-
+      import json
+      from pathlib import Path
+
+      def read_jsonl(path: Path):
+          with path.open(encoding="utf-8") as f:
+              for line in f:                 # one line at a time
+                  if line.strip():
+                      yield json.loads(line)
+
+      def write_jsonl(path: Path, rows):
+          with path.open("w", encoding="utf-8") as f:
+              for row in rows:
+                  f.write(json.dumps(row, ensure_ascii=False) + "\n")
+  - title: Save results, creating folders
+    code: |-
+      import json
+      from pathlib import Path
+
+      out = Path("runs") / "2026-12-02" / "eval.json"
+      out.parent.mkdir(parents=True, exist_ok=True)
+      out.write_text(json.dumps({"accuracy": 0.91}, indent=2), encoding="utf-8")
+      print(out.exists(), out.suffix, out.name)
+    out: True .json eval.json
+useCases:
+  - title: Fine-tuning data
+    text: Training and eval sets are usually JSONL files, read and written line by line.
+  - title: Prompt libraries
+    text: Keep prompts in text files and load them with pathlib, so non-engineers can edit them.
+  - title: Document ingestion
+    text: Walk a folder with <code>Path.rglob("*.md")</code> to load files into a RAG index.
+  - title: Resource cleanup
+    text: Database sessions, HTTP clients and locks all use <code>with</code> to close safely.
+pitfalls:
+  - bad: <code>f = open(p); data = f.read()</code> without closing.
+    good: <code>with open(p, encoding="utf-8") as f:</code> or simply <code>Path(p).read_text(encoding="utf-8")</code>.
+  - bad: 'Building paths with strings: <code>"data/" + name</code>.'
+    good: <code>Path("data") / name</code>
+exercises:
+  - title: Count lines
+    level: Beginner
+    q: Write a function that counts the non-empty lines in a text file using <code>with</code>.
+    hint: Loop over the file object directly. Use <code>line.strip()</code>.
+    solution: |-
+      def count_lines(path):
+          with open(path, encoding="utf-8") as f:
+              return sum(1 for line in f if line.strip())
+  - title: Save and load settings
+    level: Intermediate
+    q: Write <code>save(settings, path)</code> and <code>load(path)</code> using JSON. <code>load</code> should return an empty dict if the file does not exist.
+    hint: Use <code>Path.exists()</code> or catch <code>FileNotFoundError</code>.
+    solution: |-
+      import json
+      from pathlib import Path
+
+      def save(settings: dict, path: Path):
+          path.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+
+      def load(path: Path) -> dict:
+          try:
+              return json.loads(path.read_text(encoding="utf-8"))
+          except FileNotFoundError:
+              return {}
+  - title: Class-based context manager
+    level: Advanced
+    q: Write a class <code>Timer</code> usable as <code>with Timer() as t:</code> that stores the elapsed time in <code>t.elapsed</code>.
+    hint: <code>__enter__</code> must return <code>self</code>. <code>__exit__</code> receives three arguments.
+    solution: |-
+      import time
+
+      class Timer:
+          def __enter__(self):
+              self.start = time.perf_counter()
+              return self
+          def __exit__(self, exc_type, exc, tb):
+              self.elapsed = time.perf_counter() - self.start
+              return False   # do not swallow errors
+
+      with Timer() as t:
+          sum(range(1_000_000))
+      print(f"{t.elapsed:.3f}s")

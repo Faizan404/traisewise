@@ -1,0 +1,243 @@
+id: retries
+title: Retries and resilience
+summary: Recover from rate limits and flaky networks with exponential backoff, jitter and tenacity.
+minutes: 25
+idea: |-
+  <p>Model APIs fail in normal ways: <strong>429</strong> (too many requests), <strong>500/503</strong> (server busy), timeouts, dropped connections. Most of these succeed if you simply try again a little later.</p>
+  <ul>
+  <li><strong>Exponential backoff</strong>: wait longer after each failure: 1 s, 2 s, 4 s, 8 s. This gives the server room to recover.</li>
+  <li><strong>Jitter</strong>: add a small random amount to each wait. Without it, many clients that failed together retry together, and fail together again.</li>
+  <li><strong>Max attempts and max wait</strong>: give up after a limit and report a clear error.</li>
+  <li><strong>Retry only safe errors</strong>: retry 429, 5xx and timeouts. Do not retry 400 (bad request) or 401 (bad key). They will never succeed.</li>
+  <li>Honor the <code>Retry-After</code> header when the server sends it.</li>
+  </ul>
+  <p>The <strong>tenacity</strong> library gives you all this as a decorator. Many SDKs (including Anthropic's) also have built-in retries via <code>max_retries</code>.</p>
+analogy: If a shop is crowded, you do not keep pushing at the door every second. You come back in 1 minute, then 2, then 4. And if everyone in the crowd waits a slightly different time, the door is not swamped again all at once.
+keyPoints:
+  - "Wait formula: <code>min(cap, base * 2 ** attempt) + random jitter</code>."
+  - Only retry operations that are safe to repeat (idempotent).
+  - Combine with timeouts. A retry without a timeout can still hang forever.
+viz:
+  - name: Exponential backoff
+    code: |-
+      @retry(
+          wait=wait_exponential_jitter(initial=1, max=30),
+          stop=stop_after_attempt(5),
+          retry=retry_if_exception_type(RateLimitError),
+      )
+      def ask(prompt): ...
+    steps:
+      - line: 6
+        say: Attempt 1 fails with 429 (rate limit).
+        do:
+          - [note, ax, 30, 20, time → (seconds)]
+          - [box, a1, 30, 70, "#1 429", 70]
+          - [cls, a1, err]
+      - line: 2
+        say: Wait about 1 s, then try again. Still 429.
+        do:
+          - [box, w1, 104, 70, 1s, 40]
+          - [cls, w1, dim]
+          - [box, a2, 148, 70, "#2 429", 70]
+          - [cls, a2, err]
+      - line: 2
+        say: The wait doubles to about 2 s.
+        do:
+          - [box, w2, 222, 70, 2s, 70]
+          - [cls, w2, dim]
+          - [box, a3, 296, 70, "#3 503", 70]
+          - [cls, a3, err]
+      - line: 2
+        say: Then about 4 s. The server has had time to recover, and attempt 4 succeeds.
+        do:
+          - [box, w3, 370, 70, 4s, 130]
+          - [cls, w3, dim]
+          - [box, a4, 504, 70, "#4 200", 80]
+          - [cls, a4, ok]
+      - line: 3
+        say: If it had kept failing, <code>stop_after_attempt(5)</code> would raise a clear error instead of trying forever.
+        do:
+          - [
+              note,
+              n,
+              30,
+              160,
+              "waits grow: 1, 2, 4, 8 ... capped at 30 s
+
+                stop after 5 attempts"
+            ]
+  - name: Why jitter matters
+    code: |-
+      # 100 clients hit a rate limit at the same moment
+      wait = base * 2 ** attempt                    # no jitter
+      wait = base * 2 ** attempt + random.uniform(0, 1)  # with jitter
+    steps:
+      - line: 1
+        say: Many clients fail at the same moment (for example after a short outage).
+        do:
+          - [note, l1, 30, 40, no jitter]
+          - [note, l2, 30, 220, with jitter]
+      - line: 2
+        say: 'Without jitter, they all wait exactly the same time and retry <b>together</b>. The server is hit by a spike and fails again: the "thundering herd".'
+        do:
+          - [chip, n0, 300, 80, c1]
+          - [chip, n1, 300, 110, c2]
+          - [chip, n2, 300, 140, c3]
+          - [chip, n3, 340, 80, c4]
+          - [chip, n4, 340, 110, c5]
+          - [chip, n5, 340, 140, c6]
+          - [cls, n0 n1 n2 n3 n4 n5, err]
+          - [note, sp, 400, 110, all at t = 2.0 s]
+      - line: 3
+        say: With jitter, retries are <b>spread out</b>. The server handles them one by one.
+        do:
+          - [chip, j0, 160, 260, c1]
+          - [chip, j1, 250, 290, c2]
+          - [chip, j2, 330, 260, c3]
+          - [chip, j3, 420, 290, c4]
+          - [chip, j4, 500, 260, c5]
+          - [chip, j5, 590, 290, c6]
+          - [cls, j0 j1 j2 j3 j4 j5, ok]
+          - [note, sp2, 160, 330, spread between 2.0 s and 3.0 s]
+behind:
+  text: |-
+    <p>A retry decorator wraps your function in a loop. On each failure it asks three questions: <em>Should I retry this error?</em> (the retry condition), <em>Have I tried too many times?</em> (the stop condition), and <em>How long should I wait?</em> (the wait strategy). Then it sleeps and calls again.</p>
+    <p><strong>Idempotency</strong> matters: retrying a "read" is always safe. Retrying "charge the card" or "send the email" could do it twice. For those, use an idempotency key that the server uses to ignore duplicates.</p>
+    <p>A <strong>circuit breaker</strong> goes one step further: after many failures in a row, it stops calling the service for a while and fails fast, then tests it again later.</p>
+  viz:
+    - name: Retry or not?
+      code: |-
+        def should_retry(err) -> bool:
+            if isinstance(err, (TimeoutError, ConnectionError)):
+                return True
+            return err.status in (408, 409, 429, 500, 502, 503, 504, 529)
+      steps:
+        - line: 1
+          say: An error came back. Decide whether trying again can help.
+          do:
+            - [box, e, 260, 30, error, 120]
+        - line: [2, 3]
+          say: Network problems and timeouts are temporary. Retry.
+          do:
+            - [box, n, 40, 140, timeout / connection]
+            - [link, e, n]
+            - [cls, n, ok]
+        - line: 4
+          say: 429 and 5xx mean "busy or broken right now". Retry with backoff, and honor <code>Retry-After</code>.
+          do:
+            - [box, s, 250, 140, "429, 500, 503, 529"]
+            - [link, e, s]
+            - [cls, s, ok]
+        - line: 4
+          say: 400, 401, 403, 404 mean your request is wrong. Retrying will never help. Fail fast and fix it.
+          do:
+            - [box, c, 460, 140, "400, 401, 403, 404"]
+            - [link, e, c]
+            - [cls, c, err]
+examples:
+  - title: tenacity for an async model call
+    code: |-
+      import logging
+      from anthropic import AsyncAnthropic, RateLimitError, APIConnectionError, InternalServerError
+      from tenacity import (AsyncRetrying, retry, retry_if_exception_type, stop_after_attempt,
+                            wait_exponential_jitter, before_sleep_log)
+
+      log = logging.getLogger(__name__)
+      client = AsyncAnthropic(max_retries=0)    # we handle retries ourselves
+
+      @retry(
+          retry=retry_if_exception_type((RateLimitError, APIConnectionError, InternalServerError)),
+          wait=wait_exponential_jitter(initial=1, max=30),
+          stop=stop_after_attempt(5),
+          before_sleep=before_sleep_log(log, logging.WARNING),
+          reraise=True,
+      )
+      async def complete(prompt: str) -> str:
+          msg = await client.messages.create(
+              model="claude-haiku-5-5", max_tokens=300,
+              messages=[{"role": "user", "content": prompt}],
+          )
+          return msg.content[0].text
+  - title: Hand-written backoff with Retry-After
+    code: |-
+      import random, time
+      import httpx
+
+      RETRYABLE = {408, 429, 500, 502, 503, 504}
+
+      def post_with_retry(client: httpx.Client, url: str, payload: dict, attempts: int = 5):
+          for attempt in range(attempts):
+              try:
+                  r = client.post(url, json=payload, timeout=30)
+                  if r.status_code not in RETRYABLE:
+                      r.raise_for_status()
+                      return r.json()
+                  retry_after = float(r.headers.get("retry-after", 0))
+              except (httpx.TimeoutException, httpx.ConnectError):
+                  retry_after = 0
+              if attempt == attempts - 1:
+                  raise RuntimeError(f"failed after {attempts} attempts")
+              wait = max(retry_after, min(30, 2 ** attempt)) + random.uniform(0, 1)
+              time.sleep(wait)
+useCases:
+  - title: Batch jobs
+    text: Long eval or embedding runs survive temporary rate limits instead of crashing halfway.
+  - title: Fallback chains
+    text: After retries fail on the main model, fall back to another model or provider.
+  - title: Agent tools
+    text: Retry flaky tools (web fetches, search APIs) a couple of times before telling the model the tool failed.
+pitfalls:
+  - bad: Retrying every exception, including bugs and 401s.
+    good: Retry only temporary errors. Fail fast on the rest.
+  - bad: "Your retries plus the SDK's built-in retries: 5 × 3 = 15 attempts."
+    good: Choose one layer to own retries.
+exercises:
+  - title: Backoff schedule
+    level: Beginner
+    q: Print the wait times for 6 attempts with base 0.5 s, doubling each time, capped at 10 s.
+    hint: <code>min(10, 0.5 * 2 ** i)</code>.
+    solution: print([min(10, 0.5 * 2 ** i) for i in range(6)])
+    out: "[0.5, 1.0, 2.0, 4.0, 8.0, 10]"
+  - title: Retry with tenacity
+    level: Intermediate
+    q: Decorate a function that fails randomly 70% of the time with tenacity so it retries up to 6 times on <code>ConnectionError</code>, with exponential backoff starting at 0.1 s.
+    hint: <code>@retry(stop=stop_after_attempt(6), wait=wait_exponential(multiplier=0.1), retry=retry_if_exception_type(ConnectionError))</code>.
+    solution: |-
+      import random
+      from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+
+      @retry(stop=stop_after_attempt(6), wait=wait_exponential(multiplier=0.1),
+             retry=retry_if_exception_type(ConnectionError), reraise=True)
+      def flaky():
+          if random.random() < 0.7:
+              raise ConnectionError("network blip")
+          return "ok"
+
+      print(flaky())
+  - title: Circuit breaker
+    level: Advanced
+    q: 'Write a small <code>CircuitBreaker</code> class: after 3 failures in a row it "opens" for 30 seconds and raises immediately without calling the function. After that, it allows one test call.'
+    hint: Track <code>failures</code> and <code>opened_at</code>. Reset on success.
+    solution: |-
+      import time
+
+      class CircuitOpen(Exception):
+          pass
+
+      class CircuitBreaker:
+          def __init__(self, threshold=3, cooldown=30):
+              self.threshold, self.cooldown = threshold, cooldown
+              self.failures, self.opened_at = 0, None
+
+          def call(self, fn, *args, **kwargs):
+              if self.opened_at and time.monotonic() - self.opened_at < self.cooldown:
+                  raise CircuitOpen("service marked down, failing fast")
+              try:
+                  result = fn(*args, **kwargs)
+              except Exception:
+                  self.failures += 1
+                  if self.failures >= self.threshold:
+                      self.opened_at = time.monotonic()
+                  raise
+              self.failures, self.opened_at = 0, None
+              return result

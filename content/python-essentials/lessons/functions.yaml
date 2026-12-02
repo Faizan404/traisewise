@@ -1,0 +1,310 @@
+id: functions
+title: Functions, *args, **kwargs and lambdas
+summary: Package logic into reusable pieces, accept flexible arguments, and avoid the mutable default trap.
+minutes: 35
+idea: |-
+  <p>A function is a named block of code you can run many times. You give it inputs (arguments) and it can give back a result with <code>return</code>.</p>
+  <ul>
+  <li><strong>Default arguments</strong>: <code>def ask(prompt, temp=0.7)</code>. If the caller does not pass <code>temp</code>, it is 0.7.</li>
+  <li><strong>*args</strong> collects any extra <em>positional</em> arguments into a tuple.</li>
+  <li><strong>**kwargs</strong> collects any extra <em>keyword</em> arguments (<code>name=value</code>) into a dict.</li>
+  <li><strong>lambda</strong> makes a tiny function with no name, in one expression: <code>lambda x: x * 2</code>. It is handy for sorting keys.</li>
+  </ul>
+  <p>One trap catches almost everyone: <strong>default values are created once</strong>, when Python reads the <code>def</code> line, not each time you call the function. So a list or dict used as a default is shared between all calls.</p>
+analogy: A function is a coffee machine. Arguments are the beans and water you put in. *args is a bag for "any other ingredients". **kwargs is a list of labelled options like sugar=2. A mutable default is like one shared cup that every customer drinks from.
+keyPoints:
+  - <code>*args</code> becomes a tuple, <code>**kwargs</code> becomes a dict.
+  - Use <code>None</code> as the default for lists and dicts, then create a new one inside.
+  - Functions are objects. You can pass them to other functions and return them.
+  - "Use <code>*</code> in the signature to force keyword-only arguments: <code>def f(a, *, temp)</code>."
+viz:
+  - name: "*args and **kwargs"
+    code: |-
+      def call_llm(prompt, *args, **kwargs):
+          print(prompt, args, kwargs)
+
+      call_llm("Hi", 1, 2, temp=0.3, model="small")
+    steps:
+      - line: 4
+        say: "The caller passes five values: three positional and two with names."
+        do:
+          - [chip, a0, 40, 40, '"Hi"']
+          - [chip, a1, 110, 40, "1"]
+          - [chip, a2, 160, 40, "2"]
+          - [chip, a3, 210, 40, temp=0.3]
+          - [chip, a4, 320, 40, model="small"]
+          - [frame, F, 30, 110, 620, 260, call_llm frame (local names)]
+          - [var, p, 54, 160, prompt]
+          - [var, ar, 54, 230, args]
+          - [var, kw, 54, 300, kwargs]
+      - line: 1
+        say: The first positional value fills the named parameter <code>prompt</code>.
+        do:
+          - [move, a0, 180, 166]
+          - [link, p, a0]
+      - line: 1
+        say: Extra positional values are packed into a <b>tuple</b> called <code>args</code>.
+        do:
+          - [del, a1 a2]
+          - [box, tp, 170, 228, "(1, 2)"]
+          - [link, ar, tp]
+      - line: 1
+        say: Extra keyword values are packed into a <b>dict</b> called <code>kwargs</code>.
+        do:
+          - [del, a3 a4]
+          - [box, dc, 170, 298, '{"temp": 0.3, "model": "small"}']
+          - [link, kw, dc]
+      - line: 2
+        say: Inside the function they are normal Python values.
+        out: "Hi (1, 2) {'temp': 0.3, 'model': 'small'}"
+        hl: tp dc
+  - name: Mutable default trap
+    code: |-
+      def add_msg(msg, history=[]):
+          history.append(msg)
+          return history
+
+      a = add_msg("hi")
+      b = add_msg("bye")
+      print(a)
+    steps:
+      - line: 1
+        say: When Python reads <code>def</code>, it creates the function <b>and the default list, once</b>. The list is stored on the function.
+        do:
+          - [box, fn, 40, 50, function add_msg]
+          - [box, L, 380, 50, "[]"]
+          - [link, fn, L, default]
+          - [note, n, 380, 100, made one time only]
+      - line: 2
+        say: First call. <code>history</code> is not passed, so it points to that same default list. We append "hi".
+        do:
+          - [frame, c1, 30, 150, 290, 80, call 1]
+          - [var, h1, 50, 180, history]
+          - [link, h1, L]
+          - [set, L, {label: '["hi"]'}]
+      - line: 5
+        say: <code>a</code> now points to the default list.
+        do:
+          - [del, c1 h1]
+          - [var, a, 400, 300, a]
+          - [link, a, L]
+      - line: 2
+        say: Second call. <code>history</code> points to the <b>same list again</b>. "bye" is added to it.
+        do:
+          - [frame, c2, 30, 150, 290, 80, call 2]
+          - [var, h2, 50, 180, history]
+          - [link, h2, L]
+          - [set, L, {label: '["hi", "bye"]'}]
+          - [cls, L, err]
+      - line: 7
+        say: "Surprise: <code>a</code> also shows \"bye\". All calls share one list. In an agent, users would see each other's messages."
+        out: "['hi', 'bye']"
+        do:
+          - [del, c2 h2]
+          - [var, b, 480, 300, b]
+          - [link, b, L]
+  - name: "The fix: default to None"
+    code: |-
+      def add_msg(msg, history=None):
+          if history is None:
+              history = []
+          history.append(msg)
+          return history
+
+      a = add_msg("hi")
+      b = add_msg("bye")
+    steps:
+      - line: 1
+        say: The default is now <code>None</code>, which cannot change.
+        do:
+          - [box, fn, 40, 50, function add_msg]
+          - [box, N, 380, 50, None]
+          - [link, fn, N, default]
+      - line: [2, 3]
+        say: Each call checks for <code>None</code> and makes a <b>fresh list</b>.
+        do:
+          - [box, L1, 120, 200, "[]"]
+          - [note, n1, 120, 250, new list for call 1]
+      - line: [4, 7]
+        say: First call gets its own list.
+        do:
+          - [set, L1, {label: '["hi"]'}]
+          - [var, a, 40, 200, a]
+          - [link, a, L1]
+      - line: 8
+        say: Second call gets a different list. Nothing leaks between calls.
+        do:
+          - [box, L2, 440, 200, '["bye"]']
+          - [var, b, 370, 200, b]
+          - [link, b, L2]
+          - [note, n2, 440, 250, new list for call 2]
+          - [cls, L1 L2, ok]
+  - name: lambda as a sort key
+    code: |-
+      docs = [("a", 0.4), ("b", 0.9), ("c", 0.7)]
+      top = sorted(docs, key=lambda d: d[1], reverse=True)
+      print(top[0])
+    steps:
+      - line: 1
+        say: Three search results, each a tuple of (name, score).
+        do:
+          - [var, d, 30, 60, docs]
+          - [box, x0, 140, 60, '("a", 0.4)']
+          - [box, x1, 290, 60, '("b", 0.9)']
+          - [box, x2, 440, 60, '("c", 0.7)']
+      - line: 2
+        say: "The lambda <code>d: d[1]</code> tells <code>sorted</code> what to compare: the score."
+        do:
+          - [chip, k0, 168, 130, "0.4"]
+          - [chip, k1, 318, 130, "0.9"]
+          - [chip, k2, 468, 130, "0.7"]
+          - [note, n, 140, 180, "key=lambda d: d[1] picks the score from each item"]
+      - line: 2
+        say: <code>sorted</code> returns a <b>new list</b>, highest score first. The original list is unchanged.
+        do:
+          - [var, t, 30, 270, top]
+          - [box, y0, 140, 270, '("b", 0.9)']
+          - [box, y1, 290, 270, '("c", 0.7)']
+          - [box, y2, 440, 270, '("a", 0.4)']
+          - [cls, y0, ok]
+      - line: 3
+        say: The best result is first.
+        out: ('b', 0.9)
+        hl: y0
+behind:
+  text: |-
+    <p>Every time you call a function, Python creates a <strong>frame</strong>. A frame is a small workspace that holds the function's local variables. Frames stack on top of each other: the newest call is on top. This pile is the <strong>call stack</strong>.</p>
+    <p>When a function returns, its frame is removed and its local names disappear. The value it returned is passed to the frame below.</p>
+    <p>Defaults live on the function object itself, in <code>func.__defaults__</code>. That is why they are shared: they belong to the function, not to any one call.</p>
+  viz:
+    - name: The call stack
+      code: |-
+        def tokens(text):
+            return len(text.split())
+
+        def cost(text, price=0.5):
+            n = tokens(text)
+            return n * price
+
+        print(cost("hello big world"))
+      steps:
+        - line: 8
+          say: The program starts in the <b>module frame</b> at the bottom of the stack.
+          do:
+            - [frame, S, 40, 30, 380, 360, call stack]
+            - [box, m, 60, 320, module frame, 340]
+        - line: 4
+          say: "Calling <code>cost(...)</code> pushes a new frame with its locals: <code>text</code> and <code>price</code>."
+          do:
+            - [box, c, 60, 250, cost(), 340]
+            - [
+                note,
+                cn,
+                440,
+                250,
+                'text = "hello big world"
+
+                  price = 0.5'
+              ]
+            - [cls, m, dim]
+        - line: 5
+          say: <code>cost</code> calls <code>tokens</code>. Another frame goes on top. Only the top frame is running.
+          do:
+            - [box, t, 60, 180, tokens(), 340]
+            - [note, tn, 440, 180, text = "hello big world"]
+            - [cls, c, dim]
+        - line: 2
+          say: <code>tokens</code> returns 3. Its frame is removed and its local names are gone.
+          do:
+            - [del, t tn]
+            - [cls, c, ""]
+            - [chip, r, 440, 300, returned 3]
+        - line: 6
+          say: <code>cost</code> computes 3 × 0.5 and returns. Its frame is popped too.
+          do:
+            - [del, c cn r]
+            - [cls, m, ""]
+            - [chip, r2, 440, 325, returned 1.5]
+        - line: 8
+          say: Back in the module frame. <code>print</code> shows the result.
+          out: "1.5"
+          hl: m
+examples:
+  - title: A flexible wrapper with **kwargs
+    text: Pass through any option to an SDK call without listing every parameter yourself.
+    code: |-
+      def chat(prompt: str, *, model: str = "small", **options) -> dict:
+          payload = {"model": model, "messages": [{"role": "user", "content": prompt}]}
+          payload.update(options)   # temperature, max_tokens, etc.
+          return payload
+
+      print(chat("Hi", temperature=0.2, max_tokens=50))
+    out: "{'model': 'small', 'messages': [{'role': 'user', 'content': 'Hi'}], 'temperature': 0.2, 'max_tokens': 50}"
+  - title: Unpacking into a call
+    text: "<code>*</code> and <code>**</code> also work the other way: they spread a list or dict into arguments."
+    code: |-
+      def describe(model, temp, top_p):
+          return f"{model} t={temp} p={top_p}"
+
+      settings = {"temp": 0.3, "top_p": 0.9}
+      print(describe("small", **settings))
+    out: small t=0.3 p=0.9
+  - title: Functions as values
+    text: "Agents often keep a registry of tools: a dict from tool name to function."
+    code: |-
+      def add(a, b): return a + b
+      def mul(a, b): return a * b
+
+      TOOLS = {"add": add, "mul": mul}
+      call = {"name": "mul", "args": {"a": 6, "b": 7}}   # from an LLM tool call
+      print(TOOLS[call["name"]](**call["args"]))
+    out: "42"
+useCases:
+  - title: SDK wrappers
+    text: Accept <code>**kwargs</code> so your helper supports every model option without changes.
+  - title: Tool registries
+    text: Map tool names to functions, then call them with arguments the model chose.
+  - title: Ranking
+    text: "Sort retrieved documents by score with <code>sorted(docs, key=lambda d: d.score)</code>."
+  - title: Safe session state
+    text: Avoiding mutable defaults stops one user's chat history leaking into another's.
+pitfalls:
+  - bad: <code>def run(tools=[])</code> or <code>def run(cfg={})</code>
+    good: <code>def run(tools=None)</code> then <code>tools = tools or []</code> (or an <code>is None</code> check).
+  - bad: Long lambdas with logic inside them.
+    good: If it needs more than one simple expression, write a named <code>def</code>.
+exercises:
+  - title: Average of any numbers
+    level: Beginner
+    q: Write <code>avg(*nums)</code> that returns the average of any number of arguments, and 0 if none are given.
+    hint: <code>nums</code> is a tuple. Check <code>if not nums</code> first.
+    solution: |-
+      def avg(*nums):
+          if not nums:
+              return 0
+          return sum(nums) / len(nums)
+
+      print(avg(2, 4, 9), avg())
+    out: 5.0 0
+  - title: Find the bug
+    level: Intermediate
+    q: "This cache leaks between users. Explain why and fix it.<br><code>def get_cache(user, store={}): store.setdefault(user, []); return store</code>"
+    hint: When is <code>{}</code> created?
+    solution: |-
+      # The dict is created once, when def runs, and shared by every call.
+      def get_cache(user, store=None):
+          if store is None:
+              store = {}
+          store.setdefault(user, [])
+          return store
+  - title: Keyword-only options
+    level: Advanced
+    q: Write <code>build_request(prompt, *, model, temperature=0.7, **extra)</code>. Calling it without <code>model=</code> must fail. Return a dict with all fields merged.
+    hint: Anything after a bare <code>*</code> must be passed by name.
+    solution: |-
+      def build_request(prompt, *, model, temperature=0.7, **extra):
+          return {"prompt": prompt, "model": model, "temperature": temperature, **extra}
+
+      print(build_request("Hi", model="small", seed=1))
+      # build_request("Hi", "small")  -> TypeError: takes 1 positional argument
+    out: "{'prompt': 'Hi', 'model': 'small', 'temperature': 0.7, 'seed': 1}"

@@ -1,0 +1,312 @@
+id: decorators
+title: Decorators
+summary: Wrap a function to add retries, logging, timing or caching, without changing its code.
+minutes: 35
+idea: |-
+  <p>A <strong>decorator</strong> is a function that takes a function and returns a new function. The new one usually does something before and after calling the original.</p>
+  <p>The <code>@</code> line is a shortcut. These two are exactly the same:</p>
+  <ul><li><code>@timer</code> above <code>def ask(...)</code></li><li><code>ask = timer(ask)</code> after the <code>def</code></li></ul>
+  <p>This works because functions in Python are objects. You can pass them around, store them, and return them from other functions.</p>
+  <p>AI code is full of decorators: <code>@retry</code> for flaky APIs, <code>@app.get</code> in FastAPI, <code>@tool</code> in agent frameworks, <code>@lru_cache</code> for caching, <code>@observe</code> for tracing.</p>
+analogy: "A decorator is gift wrapping. The gift (your function) stays the same inside. The wrapping adds something around it: a card before you open it, a thank-you after."
+keyPoints:
+  - The inner function is usually called <code>wrapper</code> and takes <code>*args, **kwargs</code> so it fits any function.
+  - Always use <code>@functools.wraps(func)</code> on the wrapper to keep the original name and docstring.
+  - A decorator with arguments (<code>@retry(times=3)</code>) needs one extra layer of function.
+viz:
+  - name: How wrapping works
+    code: |-
+      def timer(func):
+          def wrapper(*args, **kwargs):
+              print("start")
+              result = func(*args, **kwargs)
+              print("end")
+              return result
+          return wrapper
+
+      @timer
+      def ask(q):
+          return "answer"
+
+      ask("hi")
+    steps:
+      - line: [10, 11]
+        say: First Python creates the original <code>ask</code> function.
+        do:
+          - [box, orig, 360, 60, original ask()]
+          - [var, ask, 40, 66, ask]
+          - [link, ask, orig]
+      - line: 9
+        say: <code>@timer</code> means <code>ask = timer(ask)</code>. The original function is passed into <code>timer</code>.
+        do:
+          - [frame, T, 300, 30, 340, 200, timer(func)]
+          - [move, orig, 330, 70]
+          - [note, n, 330, 120, func = original ask]
+      - line: [2, 7]
+        say: <code>timer</code> builds a <code>wrapper</code> function that remembers <code>func</code>, and returns it.
+        do:
+          - [box, wr, 330, 160, wrapper()]
+          - [link, wr, orig, remembers func]
+          - [del, n]
+      - line: 9
+        say: The name <code>ask</code> now points to the <b>wrapper</b>, not the original.
+        do:
+          - [unlink, ask, orig]
+          - [link, ask, wr, "", hl]
+          - [cls, T, dim]
+      - line: 3
+        say: Calling <code>ask("hi")</code> runs the wrapper. It does its "before" work first.
+        out: start
+        hl: wr
+        do:
+          - [cls, T, ""]
+      - line: 4
+        say: The wrapper calls the original function, which returns "answer".
+        hl: orig
+        do:
+          - [chip, r, 520, 76, '"answer"']
+          - [cls, orig, ok]
+      - line: [5, 6]
+        say: Then the "after" work, and the result is passed back to the caller.
+        out: end
+        do:
+          - [move, r, 60, 300]
+          - [note, n2, 150, 302, the caller gets the same result as before]
+  - name: Retry decorator
+    code: |-
+      def retry(times):
+          def deco(func):
+              def wrapper(*a, **k):
+                  for i in range(times):
+                      try:
+                          return func(*a, **k)
+                      except TimeoutError:
+                          print("retry", i + 1)
+                  raise RuntimeError("gave up")
+              return wrapper
+          return deco
+
+      @retry(times=3)
+      def call_llm(): ...
+    steps:
+      - line: 13
+        say: <code>retry(times=3)</code> runs first and returns the real decorator, <code>deco</code>. Then <code>deco(call_llm)</code> returns the wrapper.
+        do:
+          - [box, r, 40, 40, retry(3)]
+          - [box, d, 200, 40, deco]
+          - [box, w, 340, 40, wrapper]
+          - [link, r, d, returns]
+          - [link, d, w, returns]
+      - line: 6
+        say: "Attempt 1: the API times out."
+        do:
+          - [box, a1, 60, 150, attempt 1, 120]
+          - [cls, a1, err]
+          - [chip, e1, 60, 205, TimeoutError]
+      - line: [7, 8]
+        say: The wrapper catches it and loops again.
+        out: retry 1
+        do:
+          - [box, a2, 250, 150, attempt 2, 120]
+          - [cls, a2, err]
+          - [chip, e2, 250, 205, TimeoutError]
+          - [link, a1, a2]
+      - line: 6
+        say: Attempt 3 succeeds. Its result is returned straight away.
+        out: retry 2
+        do:
+          - [box, a3, 440, 150, attempt 3, 120]
+          - [cls, a3, ok]
+          - [link, a2, a3]
+          - [chip, ok, 440, 205, '"Hello!"']
+          - [cls, ok, ok]
+      - line: 9
+        say: If all 3 failed, the loop would end and the wrapper would raise <code>RuntimeError</code>. The caller never sees the noisy retries.
+        do:
+          - [
+              note,
+              n,
+              60,
+              300,
+              "Callers just call call_llm(). The retry logic lives in one place
+
+                and can be reused on every API function."
+            ]
+behind:
+  text: |-
+    <p>The wrapper can still use <code>func</code> after <code>timer</code> has returned. How? It is a <strong>closure</strong>: a function that keeps the variables it needs from the function it was created in. Python stores them in <code>wrapper.__closure__</code>.</p>
+    <p>Because the name now points to <code>wrapper</code>, things like <code>ask.__name__</code> would say "wrapper". That breaks logs, docs and tools like FastAPI that read function names and signatures. <code>@functools.wraps(func)</code> copies the name, docstring and signature info onto the wrapper to fix this.</p>
+  viz:
+    - name: Closures and functools.wraps
+      code: |-
+        import functools
+
+        def log_calls(func):
+            @functools.wraps(func)
+            def wrapper(*args, **kwargs):
+                return func(*args, **kwargs)
+            return wrapper
+
+        @log_calls
+        def summarize(text): ...
+        print(summarize.__name__)
+      steps:
+        - line: [3, 7]
+          say: The wrapper keeps a reference to <code>func</code> in a "cell". This is the closure.
+          do:
+            - [box, w, 40, 60, wrapper]
+            - [frame, cl, 220, 30, 250, 100, __closure__]
+            - [box, cell, 240, 70, func → summarize]
+            - [link, w, cell]
+        - line: 4
+          say: Without <code>wraps</code>, the metadata would be the wrapper's own.
+          do:
+            - [box, bad, 40, 190, __name__ = "wrapper"]
+            - [cls, bad, err]
+        - line: 4
+          say: <code>@functools.wraps(func)</code> copies <code>__name__</code>, <code>__doc__</code> and sets <code>__wrapped__</code>.
+          do:
+            - [set, bad, {label: __name__ = "summarize"}]
+            - [cls, bad, ok]
+            - [box, wr, 40, 260, __wrapped__ = original summarize]
+            - [cls, wr, ok]
+        - line: 11
+          say: Now logs, docs and frameworks see the real name.
+          out: summarize
+examples:
+  - title: A timing decorator for model calls
+    code: |-
+      import functools, time
+
+      def timed(func):
+          @functools.wraps(func)
+          def wrapper(*args, **kwargs):
+              start = time.perf_counter()
+              try:
+                  return func(*args, **kwargs)
+              finally:
+                  ms = (time.perf_counter() - start) * 1000
+                  print(f"{func.__name__} took {ms:.0f} ms")
+          return wrapper
+
+      @timed
+      def generate(prompt):
+          time.sleep(0.3)
+          return "ok"
+
+      generate("hi")
+    out: generate took 300 ms
+  - title: Retry with exponential backoff
+    code: |-
+      import functools, random, time
+
+      def retry(times=3, base=0.5, exceptions=(TimeoutError, ConnectionError)):
+          def deco(func):
+              @functools.wraps(func)
+              def wrapper(*args, **kwargs):
+                  for attempt in range(1, times + 1):
+                      try:
+                          return func(*args, **kwargs)
+                      except exceptions as e:
+                          if attempt == times:
+                              raise
+                          wait = base * 2 ** (attempt - 1) + random.uniform(0, 0.1)
+                          print(f"{e!r}, retrying in {wait:.2f}s")
+                          time.sleep(wait)
+              return wrapper
+          return deco
+
+      @retry(times=4)
+      def call_model(prompt): ...
+  - title: A decorator that registers tools
+    text: Agent frameworks use decorators to collect functions into a registry the model can call.
+    code: |-
+      TOOLS = {}
+
+      def tool(func):
+          TOOLS[func.__name__] = {"fn": func, "doc": func.__doc__}
+          return func          # returns the original, unchanged
+
+      @tool
+      def get_weather(city: str) -> str:
+          """Get the current weather for a city."""
+          return f"Sunny in {city}"
+
+      print(list(TOOLS), TOOLS["get_weather"]["doc"])
+    out: "['get_weather'] Get the current weather for a city."
+useCases:
+  - title: Resilient API calls
+    text: <code>@retry</code> around every model or embedding call handles timeouts and rate limits in one place.
+  - title: Observability
+    text: Tracing tools (Langfuse, LangSmith) use <code>@observe</code> or <code>@traceable</code> to log inputs, outputs and latency.
+  - title: Routing
+    text: FastAPI turns functions into endpoints with <code>@app.post("/chat")</code>.
+  - title: Tool calling
+    text: Agent SDKs read a decorated function's name, hints and docstring to build the tool schema for the model.
+pitfalls:
+  - bad: Forgetting <code>return result</code> in the wrapper. The decorated function now returns <code>None</code>.
+    good: Always return what <code>func(*args, **kwargs)</code> returned.
+  - bad: Skipping <code>@functools.wraps</code>.
+    good: Add it to every wrapper. Frameworks rely on the real name and signature.
+exercises:
+  - title: Call logger
+    level: Beginner
+    q: Write a decorator <code>log_call</code> that prints the function name and its arguments before calling it.
+    hint: Use <code>func.__name__</code>, <code>args</code> and <code>kwargs</code> inside the wrapper.
+    solution: |-
+      import functools
+
+      def log_call(func):
+          @functools.wraps(func)
+          def wrapper(*args, **kwargs):
+              print(f"calling {func.__name__} with {args} {kwargs}")
+              return func(*args, **kwargs)
+          return wrapper
+
+      @log_call
+      def add(a, b): return a + b
+      print(add(2, b=3))
+    out: |-
+      calling add with (2,) {'b': 3}
+      5
+  - title: Count calls
+    level: Intermediate
+    q: Write <code>count_calls</code> so that <code>f.calls</code> tells how many times <code>f</code> was called.
+    hint: Functions are objects, so you can set attributes on the wrapper.
+    solution: |-
+      import functools
+
+      def count_calls(func):
+          @functools.wraps(func)
+          def wrapper(*args, **kwargs):
+              wrapper.calls += 1
+              return func(*args, **kwargs)
+          wrapper.calls = 0
+          return wrapper
+
+      @count_calls
+      def ping(): return "pong"
+      ping(); ping()
+      print(ping.calls)
+    out: "2"
+  - title: Rate limiter
+    level: Advanced
+    q: Write <code>@rate_limit(per_second=2)</code> that makes sure the function is not called more than twice per second. Sleep if needed.
+    hint: Keep the time of the last call in the closure. Use <code>nonlocal</code> to update it.
+    solution: |-
+      import functools, time
+
+      def rate_limit(per_second):
+          gap = 1 / per_second
+          def deco(func):
+              last = 0.0
+              @functools.wraps(func)
+              def wrapper(*args, **kwargs):
+                  nonlocal last
+                  wait = last + gap - time.monotonic()
+                  if wait > 0:
+                      time.sleep(wait)
+                  last = time.monotonic()
+                  return func(*args, **kwargs)
+              return wrapper
+          return deco

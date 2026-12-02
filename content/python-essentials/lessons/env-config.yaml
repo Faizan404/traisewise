@@ -1,0 +1,180 @@
+id: env-config
+title: Environments, config and secrets
+summary: Isolate dependencies per project, and load settings and API keys safely, never hardcoded.
+minutes: 25
+idea: |-
+  <p><strong>Virtual environments</strong> give each project its own folder of installed packages. Project A can use one version of a library and project B another, without conflicts.</p>
+  <ul>
+  <li><code>uv</code>: a very fast modern tool. <code>uv init</code>, <code>uv add fastapi</code>, <code>uv run app.py</code>. It creates and manages the <code>.venv</code> for you, and writes a lock file.</li>
+  <li><code>venv</code> + <code>pip</code>: built into Python. <code>python -m venv .venv</code>, activate it, then <code>pip install ...</code>.</li>
+  <li><code>poetry</code>: another popular manager with dependency locking.</li>
+  </ul>
+  <p><strong>Config and secrets</strong>: API keys must never be written in your code or committed to git. Put them in <strong>environment variables</strong>. For local development, keep them in a <code>.env</code> file that is listed in <code>.gitignore</code>. Load them with <strong>pydantic-settings</strong>, which reads the environment and validates types.</p>
+analogy: "A virtual environment is a separate toolbox for each job, so tools for one job never get mixed up with another. Environment variables are sealed envelopes handed to your program when it starts: the code knows the envelope's name, but the secret inside never appears in the code."
+keyPoints:
+  - Commit <code>pyproject.toml</code> and the lock file. Never commit <code>.venv</code> or <code>.env</code>.
+  - Commit a <code>.env.example</code> with fake values so others know what to set.
+  - Use <code>SecretStr</code> so keys are hidden when settings are printed or logged.
+viz:
+  - name: Where settings come from
+    code: |-
+      from pydantic import SecretStr
+      from pydantic_settings import BaseSettings, SettingsConfigDict
+
+      class Settings(BaseSettings):
+          model_config = SettingsConfigDict(env_file=".env")
+          anthropic_api_key: SecretStr
+          model: str = "claude-haiku-5-5"
+          max_tokens: int = 1024
+
+      settings = Settings()
+    steps:
+      - line: [4, 8]
+        say: Each field can come from several places. Higher sources win.
+        do:
+          - [box, s1, 40, 50, "1. arguments: Settings(model=...)", 300]
+          - [box, s2, 40, 110, 2. environment variables, 300]
+          - [box, s3, 40, 170, 3. .env file, 300]
+          - [box, s4, 40, 230, 4. defaults in the class, 300]
+      - line: 6
+        say: <code>ANTHROPIC_API_KEY</code> is set in the environment (by your shell, Docker or the cloud). It is used.
+        do:
+          - [chip, k, 380, 116, ANTHROPIC_API_KEY=sk-...]
+          - [cls, s2, ok]
+      - line: 8
+        say: <code>MAX_TOKENS=2048</code> is in <code>.env</code>, and not in the environment, so the <code>.env</code> value wins over the default. It is also converted from text to <code>int</code>.
+        do:
+          - [chip, m, 380, 176, MAX_TOKENS=2048 → 2048]
+          - [cls, s3, ok]
+      - line: 7
+        say: Nothing sets <code>model</code>, so the class default is used.
+        do:
+          - [chip, d, 380, 236, model = default]
+          - [cls, s4, ok]
+      - line: 10
+        say: If the required key were missing, the app would fail <b>at startup</b> with a clear error, not later in the middle of a request. And <code>SecretStr</code> prints as <code>**********</code>.
+        out: anthropic_api_key=SecretStr('**********') model='claude-haiku-5-5' max_tokens=2048
+  - name: Virtual environments
+    code: |-
+      uv init my-agent
+      cd my-agent
+      uv add anthropic fastapi
+      uv run python main.py
+    steps:
+      - line: 1
+        say: Your system Python has its own packages. You should not install project libraries there.
+        do:
+          - [frame, sys, 30, 40, 260, 140, system Python]
+          - [box, sp, 50, 90, site-packages (global)]
+      - line: [1, 3]
+        say: <code>uv</code> creates <code>.venv</code> inside the project with its own <code>site-packages</code>, and records versions in <code>uv.lock</code>.
+        do:
+          - [frame, proj, 340, 40, 310, 240, my-agent/]
+          - [box, v, 360, 90, ".venv/ (anthropic, fastapi)"]
+          - [box, py, 360, 150, pyproject.toml]
+          - [box, lk, 360, 210, uv.lock]
+      - line: 4
+        say: <code>uv run</code> uses the project's Python and packages. Another project gets its own <code>.venv</code> with different versions, and nothing clashes.
+        do:
+          - [cls, v, ok]
+          - [frame, p2, 30, 230, 260, 110, other-project/]
+          - [box, v2, 50, 275, .venv/ (old versions)]
+behind:
+  text: |-
+    <p>Every process has a set of <strong>environment variables</strong> (a dict of strings). A new process copies them from the process that started it: your terminal, Docker, or a cloud platform. Python exposes them as <code>os.environ</code>.</p>
+    <p>A <code>.env</code> file is just a text file of <code>KEY=value</code> lines. Nothing reads it automatically: libraries like <code>python-dotenv</code> or <code>pydantic-settings</code> read it and fill in values. In production you normally do not use a <code>.env</code> file at all. The platform injects real environment variables from a secret manager.</p>
+    <p>A virtual environment is a folder with a link to a Python interpreter and its own <code>site-packages</code>. "Activating" it just puts its <code>bin</code> folder first on your <code>PATH</code>, so <code>python</code> means that interpreter.</p>
+  viz: []
+examples:
+  - title: A settings module for the whole app
+    file: config.py
+    code: |-
+      from functools import lru_cache
+      from pydantic import Field, SecretStr
+      from pydantic_settings import BaseSettings, SettingsConfigDict
+
+      class Settings(BaseSettings):
+          model_config = SettingsConfigDict(env_file=".env", env_prefix="APP_", extra="ignore")
+
+          anthropic_api_key: SecretStr = Field(validation_alias="ANTHROPIC_API_KEY")
+          database_url: str = "postgresql+asyncpg://localhost/app"
+          default_model: str = "claude-haiku-5-5"
+          request_timeout: float = 30.0
+          debug: bool = False
+
+      @lru_cache
+      def get_settings() -> Settings:
+          return Settings()
+
+      # usage
+      key = get_settings().anthropic_api_key.get_secret_value()   # only where you need it
+  - title: .env and .gitignore
+    lang: bash
+    file: .env.example (committed)
+    code: |-
+      # Copy to .env and fill in real values. Never commit .env
+      ANTHROPIC_API_KEY=sk-ant-your-key-here
+      APP_DEFAULT_MODEL=claude-haiku-5-5
+      APP_DEBUG=true
+
+      # .gitignore should contain:
+      # .env
+      # .venv/
+useCases:
+  - title: Switching models per environment
+    text: Use a cheap model in development and a strong one in production by changing one variable.
+  - title: Safe deployments
+    text: Docker and cloud platforms inject secrets as environment variables, so the image never contains keys.
+  - title: Reproducible setups
+    text: A lock file means teammates and CI install exactly the same versions.
+pitfalls:
+  - bad: <code>client = Anthropic(api_key="sk-ant-...")</code> in source code.
+    good: Read it from the environment. SDKs read <code>ANTHROPIC_API_KEY</code> automatically.
+  - bad: <code>print(settings)</code> or logging the raw key.
+    good: Use <code>SecretStr</code> and call <code>get_secret_value()</code> only at the point of use.
+exercises:
+  - title: Read an env var
+    level: Beginner
+    q: Read <code>MODEL_NAME</code> from the environment with a default of <code>"small"</code>, using only the standard library.
+    hint: <code>os.environ.get</code> or <code>os.getenv</code>.
+    solution: |-
+      import os
+      model = os.getenv("MODEL_NAME", "small")
+      print(model)
+  - title: Fail fast
+    level: Intermediate
+    q: Write a pydantic-settings class where <code>OPENAI_API_KEY</code> is required and <code>TEMPERATURE</code> must be between 0 and 2. Show what happens when the key is missing.
+    hint: A field without a default is required. Use <code>Field(ge=0, le=2)</code>.
+    solution: |-
+      from pydantic import Field, SecretStr, ValidationError
+      from pydantic_settings import BaseSettings
+
+      class Settings(BaseSettings):
+          openai_api_key: SecretStr
+          temperature: float = Field(0.7, ge=0, le=2)
+
+      try:
+          Settings()
+      except ValidationError as e:
+          print(e.errors()[0]["loc"], e.errors()[0]["type"])   # ('openai_api_key',) missing
+  - title: Nested settings
+    level: Advanced
+    q: Model nested settings so that <code>LLM__MODEL</code> and <code>LLM__TIMEOUT</code> fill an <code>llm</code> sub-model.
+    hint: Use <code>env_nested_delimiter="__"</code> in <code>SettingsConfigDict</code>.
+    solution: |-
+      import os
+      from pydantic import BaseModel
+      from pydantic_settings import BaseSettings, SettingsConfigDict
+
+      class LLMConfig(BaseModel):
+          model: str = "small"
+          timeout: float = 30
+
+      class Settings(BaseSettings):
+          model_config = SettingsConfigDict(env_nested_delimiter="__")
+          llm: LLMConfig = LLMConfig()
+
+      os.environ["LLM__MODEL"] = "large"
+      os.environ["LLM__TIMEOUT"] = "5"
+      print(Settings().llm)
+    out: model='large' timeout=5.0

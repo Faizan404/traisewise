@@ -1,0 +1,254 @@
+id: databases
+title: "Databases: SQLAlchemy, asyncpg and pgvector"
+summary: Store users, chats and documents in Postgres, and search embeddings with pgvector.
+minutes: 40
+idea: |-
+  <p>AI apps need a database for chat history, users, documents and their embeddings. <strong>PostgreSQL</strong> is a common choice, because with the <strong>pgvector</strong> extension it can also store vectors and find similar ones.</p>
+  <ul>
+  <li><strong>SQLAlchemy</strong>: the main Python toolkit for SQL databases. You define tables as Python classes (the ORM), and query them with Python. It supports async with <code>AsyncSession</code>.</li>
+  <li><strong>asyncpg</strong>: a very fast async driver for Postgres. Use it directly for raw SQL, or under SQLAlchemy.</li>
+  <li><strong>pgvector</strong>: adds a <code>vector(n)</code> column type and distance operators: <code>&lt;=&gt;</code> (cosine distance), <code>&lt;-&gt;</code> (L2 distance), <code>&lt;#&gt;</code> (negative inner product). <code>ORDER BY embedding &lt;=&gt; query LIMIT 5</code> finds the 5 most similar chunks.</li>
+  </ul>
+  <p>Always use <strong>parameters</strong> (<code>$1</code>, <code>:name</code>) for values in SQL, never f-strings. This prevents SQL injection.</p>
+analogy: "A normal index is like a dictionary sorted alphabetically: great for finding an exact word. A vector index is like a map where similar ideas are placed near each other: you drop a pin for your question and pick the closest points."
+keyPoints:
+  - Use a connection pool. Opening a database connection per request is slow.
+  - Add an approximate index (HNSW) on large vector tables for fast search.
+  - Store metadata (source, date, user) next to the vector so you can filter in the same query.
+viz:
+  - name: Vector similarity search
+    code: |-
+      SELECT id, text, embedding <=> $1 AS distance
+      FROM chunks
+      ORDER BY embedding <=> $1
+      LIMIT 3;
+    steps:
+      - line: 2
+        say: "Each chunk is stored with its embedding: a list of numbers that captures its meaning. Here, drawn in 2D."
+        do:
+          - [frame, sp, 30, 30, 620, 360, embedding space (simplified to 2D)]
+          - [chip, d0, 90, 90, refunds]
+          - [chip, d1, 70, 190, returns]
+          - [chip, d2, 110, 300, money back]
+          - [chip, d3, 500, 80, login]
+          - [chip, d4, 540, 170, password]
+          - [chip, d5, 520, 320, shipping]
+          - [chip, d6, 400, 350, delivery]
+      - line: 1
+        say: The user question "How do I get a refund?" is embedded with the same model. That is the query vector <code>$1</code>.
+        do:
+          - [box, q, 320, 180, query, 80]
+          - [cls, q, warn]
+      - line: [1, 3]
+        say: <code>&lt;=&gt;</code> computes the cosine distance from the query to every chunk (or uses an index to skip most of them). Smaller means more similar.
+        do:
+          - [link, q, d0, "0.12", hl]
+          - [link, q, d1, "0.15", hl]
+          - [link, q, d2, "0.18", hl]
+          - [link, q, d4, "0.81", dim]
+      - line: 4
+        say: <code>ORDER BY ... LIMIT 3</code> returns the 3 nearest chunks. They go into the prompt as context.
+        do:
+          - [cls, d0 d1 d2, ok]
+          - [cls, d3 d4 d5 d6, dim]
+          - [unlink, q, d4]
+  - name: Connection pool
+    code: |-
+      pool = await asyncpg.create_pool(DSN, min_size=2, max_size=4)
+
+      async def get_user(uid):
+          async with pool.acquire() as conn:
+              return await conn.fetchrow("SELECT * FROM users WHERE id=$1", uid)
+    steps:
+      - line: 1
+        say: At startup, the pool opens a few connections and keeps them ready.
+        do:
+          - [frame, P, 380, 40, 270, 230, pool (max 4)]
+          - [box, c0, 400, 80, conn 1, 100]
+          - [box, c1, 530, 80, conn 2, 100]
+          - [box, db, 450, 330, Postgres, 130]
+          - [link, P, db]
+      - line: 4
+        say: Request A borrows a free connection.
+        do:
+          - [chip, rA, 40, 80, request A]
+          - [link, rA, c0, acquire]
+          - [cls, c0, warn]
+      - line: 4
+        say: Request B borrows the other one. If both are busy, the pool can open more, up to 4.
+        do:
+          - [chip, rB, 40, 150, request B]
+          - [link, rB, c1, acquire]
+          - [cls, c1, warn]
+          - [box, c2, 400, 150, conn 3, 100]
+      - line: 5
+        say: When A is done, its connection goes <b>back to the pool</b>, still open, ready for the next request. No reconnect cost.
+        do:
+          - [unlink, rA, c0]
+          - [del, rA]
+          - [cls, c0, ok]
+behind:
+  text: |-
+    <p>An ORM maps Python classes to tables and objects to rows. When you write <code>select(Chunk).where(Chunk.source == "wiki")</code>, SQLAlchemy builds the SQL text, sends it with parameters, and turns the result rows back into <code>Chunk</code> objects.</p>
+    <p>A <strong>Session</strong> tracks the objects you load and change. Nothing is written until you <code>commit()</code>: then all changes go to the database in one transaction. Either everything is saved, or nothing is.</p>
+    <p>For vectors, an exact search compares the query with every row. That is fine for thousands of rows, but slow for millions. An <strong>HNSW index</strong> builds a graph of nearby vectors so the search can jump close to the answer quickly. It is "approximate": very fast, and almost always finds the true nearest neighbors.</p>
+  viz:
+    - name: ORM to SQL and back
+      code: |-
+        stmt = (select(Chunk)
+                .where(Chunk.source == "wiki")
+                .order_by(Chunk.embedding.cosine_distance(q))
+                .limit(3))
+        rows = (await session.execute(stmt)).scalars().all()
+      steps:
+        - line: [1, 4]
+          say: You write the query with Python objects.
+          do:
+            - [box, py, 40, 40, select(Chunk).where(...).limit(3)]
+        - line: 5
+          say: SQLAlchemy compiles it to SQL with parameters, which is safe from injection.
+          do:
+            - [
+                box,
+                sql,
+                40,
+                130,
+                "SELECT ... FROM chunks WHERE source = $1
+
+                  ORDER BY embedding <=> $2 LIMIT 3"
+              ]
+            - [link, py, sql, compile]
+        - line: 5
+          say: asyncpg sends it to Postgres over a pooled connection and gets rows back.
+          do:
+            - [box, db, 470, 230, Postgres]
+            - [link, sql, db]
+        - line: 5
+          say: Each row becomes a <code>Chunk</code> object you can use in Python.
+          do:
+            - [box, obj, 40, 300, "[Chunk(id=4), Chunk(id=9), Chunk(id=2)]"]
+            - [link, db, obj]
+            - [cls, obj, ok]
+examples:
+  - title: "Setup: table and index"
+    lang: sql
+    file: schema.sql
+    code: |-
+      CREATE EXTENSION IF NOT EXISTS vector;
+
+      CREATE TABLE chunks (
+          id         bigserial PRIMARY KEY,
+          source     text NOT NULL,
+          content    text NOT NULL,
+          embedding  vector(1024) NOT NULL
+      );
+
+      -- approximate nearest-neighbour index for cosine distance
+      CREATE INDEX ON chunks USING hnsw (embedding vector_cosine_ops);
+  - title: SQLAlchemy async model and search
+    code: |-
+      from pgvector.sqlalchemy import Vector
+      from sqlalchemy import String, Text, select
+      from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+      from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+      class Base(DeclarativeBase):
+          pass
+
+      class Chunk(Base):
+          __tablename__ = "chunks"
+          id: Mapped[int] = mapped_column(primary_key=True)
+          source: Mapped[str] = mapped_column(String(50))
+          content: Mapped[str] = mapped_column(Text)
+          embedding = mapped_column(Vector(1024))
+
+      engine = create_async_engine("postgresql+asyncpg://localhost/app", pool_size=10)
+      Session = async_sessionmaker(engine, expire_on_commit=False)
+
+      async def add_chunk(source: str, content: str, vector: list[float]):
+          async with Session() as session, session.begin():      # commits at the end
+              session.add(Chunk(source=source, content=content, embedding=vector))
+
+      async def search(query_vec: list[float], source: str | None = None, k: int = 5):
+          stmt = select(Chunk).order_by(Chunk.embedding.cosine_distance(query_vec)).limit(k)
+          if source:
+              stmt = stmt.where(Chunk.source == source)
+          async with Session() as session:
+              return (await session.execute(stmt)).scalars().all()
+  - title: Raw asyncpg with pgvector
+    code: |-
+      import asyncpg
+      from pgvector.asyncpg import register_vector
+
+      async def init(conn):
+          await register_vector(conn)
+
+      pool = await asyncpg.create_pool("postgresql://localhost/app", init=init)
+
+      async def top_k(vec, k=5):
+          async with pool.acquire() as conn:
+              return await conn.fetch(
+                  "SELECT id, content, embedding <=> $1 AS dist FROM chunks ORDER BY dist LIMIT $2",
+                  vec, k,
+              )
+useCases:
+  - title: RAG storage
+    text: Keep chunks, metadata and embeddings in one Postgres table and search with SQL.
+  - title: Chat history
+    text: Store conversations and messages per user, loaded into the prompt as memory.
+  - title: Hybrid search
+    text: Combine full-text search (<code>tsvector</code>) with vector similarity in one query.
+  - title: Semantic caching
+    text: Before calling the model, look for a past question with a very similar embedding and reuse its answer.
+pitfalls:
+  - bad: <code>f"SELECT * FROM users WHERE name = '{name}'"</code>
+    good: <code>conn.fetch("SELECT * FROM users WHERE name = $1", name)</code>
+  - bad: Mixing embeddings from different models in one column.
+    good: Store the model name with the vectors, and re-embed everything when you change models.
+exercises:
+  - title: Parameterized query
+    level: Beginner
+    q: Using <code>sqlite3</code> (built in), create a table <code>notes(id, text)</code>, insert two rows with parameters, and select the one containing "AI".
+    hint: Use <code>?</code> placeholders and <code>LIKE</code>.
+    solution: |-
+      import sqlite3
+
+      conn = sqlite3.connect(":memory:")
+      conn.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT)")
+      conn.executemany("INSERT INTO notes (text) VALUES (?)", [("Learn AI",), ("Buy milk",)])
+      print(conn.execute("SELECT * FROM notes WHERE text LIKE ?", ("%AI%",)).fetchall())
+    out: "[(1, 'Learn AI')]"
+  - title: Brute-force nearest neighbors
+    level: Intermediate
+    q: Without a database, write <code>nearest(query, docs, k)</code> where <code>docs</code> is a dict of id to vector. Return the k ids with the smallest cosine distance.
+    hint: Cosine distance = 1 - cosine similarity. Use <code>math.sqrt</code> or numpy.
+    solution: |-
+      import math
+
+      def cos_dist(a, b):
+          dot = sum(x * y for x, y in zip(a, b))
+          return 1 - dot / (math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b)))
+
+      def nearest(query, docs, k=2):
+          return sorted(docs, key=lambda d: cos_dist(query, docs[d]))[:k]
+
+      docs = {"refund": [0.9, 0.1], "login": [0.1, 0.9], "returns": [0.8, 0.3]}
+      print(nearest([1, 0.2], docs))
+    out: "['refund', 'returns']"
+  - title: Filtered vector search
+    level: Advanced
+    q: Write a SQLAlchemy query that finds the 5 nearest chunks to a vector, only from documents of one <code>tenant_id</code>, created in the last 30 days, and also returns the distance.
+    hint: Select <code>Chunk</code> and <code>Chunk.embedding.cosine_distance(q).label("dist")</code>, and add <code>.where(...)</code> filters.
+    solution: |-
+      from datetime import datetime, timedelta, timezone
+      from sqlalchemy import select
+
+      def recent_tenant_search(q: list[float], tenant_id: int, k: int = 5):
+          dist = Chunk.embedding.cosine_distance(q).label("dist")
+          since = datetime.now(timezone.utc) - timedelta(days=30)
+          return (
+              select(Chunk, dist)
+              .where(Chunk.tenant_id == tenant_id, Chunk.created_at >= since)
+              .order_by(dist)
+              .limit(k)
+          )

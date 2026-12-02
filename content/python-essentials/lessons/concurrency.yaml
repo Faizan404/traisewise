@@ -1,0 +1,274 @@
+id: concurrency
+title: Async vs threads vs processes, and the GIL
+summary: "Pick the right tool: I/O-bound work and CPU-bound work need different approaches."
+minutes: 35
+idea: |-
+  <p>First ask: <strong>what is my code waiting on?</strong></p>
+  <ul>
+  <li><strong>I/O-bound</strong>: most time is spent waiting for the network, disk or a database. LLM API calls, web scraping, vector DB queries. The CPU is idle.</li>
+  <li><strong>CPU-bound</strong>: most time is spent computing. Parsing huge PDFs, tokenizing millions of texts, image resizing, math in pure Python.</li>
+  </ul>
+  <p>Then choose:</p>
+  <ul>
+  <li><strong>asyncio</strong>: best for lots of I/O, when your libraries support async (httpx, the async LLM SDKs, asyncpg). Thousands of tasks on one thread.</li>
+  <li><strong>Threads</strong>: for I/O with libraries that only block (requests, older SDKs). Simple, but heavier than async tasks.</li>
+  <li><strong>Processes</strong>: for CPU-bound work. Each process has its own Python, so they truly run in parallel on different CPU cores.</li>
+  </ul>
+  <p>Why can't threads speed up CPU work? Because of the <strong>GIL</strong> (Global Interpreter Lock): in standard CPython, only one thread can run Python code at a time. Threads still help with I/O, because a thread <em>releases</em> the GIL while it waits.</p>
+analogy: The GIL is a single microphone in a meeting room. Many people (threads) can be in the room, but only the person holding the mic can speak. If people mostly listen and wait (I/O), sharing one mic is fine. If everyone needs to talk constantly (CPU work), you need separate rooms with their own mics (processes).
+keyPoints:
+  - "I/O-bound: asyncio first, threads if libraries block."
+  - "CPU-bound: processes (<code>ProcessPoolExecutor</code>), or libraries like numpy that run in C and release the GIL."
+  - Python 3.13 added an optional free-threaded build without the GIL (PEP 703). It is officially supported but still optional in 3.14.
+viz:
+  - name: Threads on CPU work
+    code: |-
+      def crunch(n):
+          return sum(i * i for i in range(n))
+
+      with ThreadPoolExecutor(2) as ex:
+          ex.map(crunch, [10**7, 10**7])
+    steps:
+      - line: 4
+        say: Two threads, both doing pure Python math. There is one GIL.
+        do:
+          - [note, ax, 30, 20, time →]
+          - [note, tk0, 102, 20, 0s]
+          - [note, tk1, 272, 20, 1s]
+          - [note, tk2, 442, 20, 2s]
+          - [note, tk3, 612, 20, 3s]
+          - [note, r0, 30, 70, thread 1]
+          - [note, r1, 30, 130, thread 2]
+          - [chip, gil, 30, 220, GIL]
+      - line: 2
+        say: Thread 1 holds the GIL and runs. Thread 2 must wait.
+        do:
+          - [box, a0, 110, 60, run, 79]
+          - [move, gil, 110, 220]
+          - [cls, a0, ok]
+      - line: 2
+        say: Every few milliseconds the GIL is handed over. Now thread 2 runs and thread 1 waits.
+        do:
+          - [box, b0, 195, 120, run, 79]
+          - [move, gil, 195, 220]
+          - [cls, b0, ok]
+      - line: 2
+        say: They keep taking turns. Only one makes progress at any moment.
+        do:
+          - [box, a1, 280, 60, run, 79]
+          - [box, b1, 365, 120, run, 79]
+          - [box, a2, 450, 60, run, 79]
+          - [box, b2, 535, 120, run, 79]
+          - [cls, a1 a2 b1 b2, ok]
+          - [move, gil, 535, 220]
+      - line: 5
+        say: Total time is about the same as running them one after another. <b>No speed-up</b> for CPU work with threads.
+        do:
+          - [note, tot, 110, 280, "about 3 s: same as no threads"]
+          - [cls, tot, err]
+  - name: Threads on I/O work
+    code: |-
+      def download(url):
+          return requests.get(url).text   # waits on network
+
+      with ThreadPoolExecutor(2) as ex:
+          ex.map(download, [url1, url2])
+    steps:
+      - line: 4
+        say: Two threads, each downloading a page.
+        do:
+          - [note, ax, 30, 20, time →]
+          - [note, tk0, 102, 20, 0s]
+          - [note, tk1, 272, 20, 1s]
+          - [note, tk2, 442, 20, 2s]
+          - [note, tk3, 612, 20, 3s]
+          - [note, r0, 30, 70, thread 1]
+          - [note, r1, 30, 130, thread 2]
+      - line: 2
+        say: Thread 1 sends its request, then <b>releases the GIL</b> while it waits for the network.
+        do:
+          - [box, a0, 110, 60, send, 53.49999999999999]
+          - [cls, a0, ok]
+          - [box, aw, 172.9, 60, waiting (GIL free), 300]
+          - [cls, aw, dim]
+      - line: 2
+        say: So thread 2 can take the GIL and send its request too. Both waits overlap.
+        do:
+          - [box, b0, 172.9, 120, send, 53.49999999999999]
+          - [cls, b0, ok]
+          - [box, bw, 235.8, 120, waiting (GIL free), 300]
+          - [cls, bw, dim]
+      - line: 5
+        say: Both finish around 2 s instead of 4 s. Threads <b>do</b> help with I/O.
+        do:
+          - [note, tot, 110, 280, about 2 s instead of 4 s]
+          - [cls, tot, ok]
+  - name: Processes on CPU work
+    code: |-
+      with ProcessPoolExecutor(2) as ex:
+          results = list(ex.map(crunch, [10**7, 10**7]))
+    steps:
+      - line: 1
+        say: Each process is a separate Python program with <b>its own GIL</b>.
+        do:
+          - [frame, p1, 30, 40, 300, 150, process 1 (core 1)]
+          - [frame, p2, 350, 40, 300, 150, process 2 (core 2)]
+          - [chip, g1, 50, 80, GIL 1]
+          - [chip, g2, 370, 80, GIL 2]
+      - line: 2
+        say: The inputs are <b>pickled</b> (turned into bytes) and sent to each process.
+        do:
+          - [chip, in1, 120, 240, pickled input]
+          - [chip, in2, 440, 240, pickled input]
+          - [link, in1, p1]
+          - [link, in2, p2]
+      - line: 2
+        say: Both compute <b>at the same time</b> on different CPU cores.
+        do:
+          - [box, w1, 50, 130, computing...]
+          - [box, w2, 370, 130, computing...]
+          - [cls, w1 w2, ok]
+      - line: 2
+        say: "Results are pickled back. About 2x faster with 2 cores. The cost: start-up time and copying data between processes."
+        do:
+          - [set, w1, {label: done}]
+          - [set, w2, {label: done}]
+          - [set, in1, {label: result back}]
+          - [set, in2, {label: result back}]
+          - [note, tot, 30, 320, "true parallel work, about 2x faster on 2 cores"]
+          - [cls, tot, ok]
+behind:
+  text: |-
+    <p>CPython manages memory with <strong>reference counting</strong>: every object keeps a count of how many names point to it. If two threads changed a count at the same moment, the count could be wrong and memory could be corrupted. The GIL is a simple fix: one lock around the whole interpreter.</p>
+    <p>The GIL is released during blocking I/O (network, disk, sleep) and by many C libraries during heavy work (numpy, hashing, compression). That is why numpy can be fast with threads, and why I/O threads work well.</p>
+    <p>Python 3.13 introduced an experimental <strong>free-threaded</strong> build (python3.13t) with no GIL, and 3.14 made it officially supported, though still optional. For now, most production code still runs with the GIL, so the rules on this page apply.</p>
+  viz:
+    - name: Choosing the right tool
+      code: "# Ask: what does this code spend its time on?"
+      steps:
+        - line: 1
+          say: Start with one question.
+          do:
+            - [box, q, 230, 30, Mostly waiting or computing?, 230]
+        - line: 1
+          say: Waiting (network, disk, DB) means I/O-bound.
+          do:
+            - [box, io, 80, 130, "Waiting: I/O-bound", 200]
+            - [link, q, io]
+        - line: 1
+          say: Do your libraries support async? Use asyncio. If they only block, use threads (or <code>asyncio.to_thread</code>).
+          do:
+            - [box, as, 30, 240, "async libs: asyncio"]
+            - [box, th, 228, 240, "blocking libs: threads"]
+            - [link, io, as]
+            - [link, io, th]
+            - [cls, as th, ok]
+        - line: 1
+          say: Computing in Python means CPU-bound. Use processes, or move the work into numpy or other C-backed libraries.
+          do:
+            - [box, cpu, 420, 130, "Computing: CPU-bound", 210]
+            - [link, q, cpu]
+            - [box, pr, 470, 240, processes / numpy]
+            - [link, cpu, pr]
+            - [cls, pr, ok]
+examples:
+  - title: The same job three ways
+    code: |-
+      import asyncio, time
+      from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
+
+      def io_task(_):          # blocking I/O
+          time.sleep(1)
+
+      async def aio_task():
+          await asyncio.sleep(1)
+
+      def cpu_task(n):
+          return sum(i * i for i in range(n))
+
+      if __name__ == "__main__":            # required for processes on macOS/Windows
+          t = time.perf_counter()
+          with ThreadPoolExecutor(10) as ex:
+              list(ex.map(io_task, range(10)))
+          print("threads, I/O:", round(time.perf_counter() - t, 1))      # ~1.0
+
+          t = time.perf_counter()
+          async def run_all():
+              await asyncio.gather(*(aio_task() for _ in range(10)))
+          asyncio.run(run_all())
+          print("asyncio, I/O:", round(time.perf_counter() - t, 1))      # ~1.0
+
+          t = time.perf_counter()
+          with ProcessPoolExecutor() as ex:
+              list(ex.map(cpu_task, [5_000_000] * 4))
+          print("processes, CPU:", round(time.perf_counter() - t, 1))
+  - title: "Mixing: CPU work inside an async app"
+    text: Keep the event loop free by sending heavy work to a process pool.
+    code: |-
+      import asyncio
+      from concurrent.futures import ProcessPoolExecutor
+
+      def parse_pdf(path: str) -> str:
+          ...  # heavy, pure-Python parsing
+
+      pool = ProcessPoolExecutor(max_workers=4)
+
+      async def ingest(paths: list[str]):
+          loop = asyncio.get_running_loop()
+          texts = await asyncio.gather(*(loop.run_in_executor(pool, parse_pdf, p) for p in paths))
+          return texts
+useCases:
+  - title: Calling LLM APIs at scale
+    text: "I/O-bound: use asyncio with the async SDK and a semaphore."
+  - title: Document parsing
+    text: "CPU-bound: parse PDFs and HTML in a process pool before embedding."
+  - title: Local embeddings
+    text: Models in PyTorch or ONNX run in C++ and release the GIL, so batching matters more than threads.
+  - title: Legacy SDKs
+    text: Wrap blocking clients with <code>asyncio.to_thread</code> instead of rewriting them.
+pitfalls:
+  - bad: Using threads to speed up a pure Python loop.
+    good: Use processes, vectorize with numpy, or optimize the algorithm.
+  - bad: Sending huge objects to worker processes on every call.
+    good: Send small inputs (like file paths) and let the worker load the data.
+exercises:
+  - title: Classify the workload
+    level: Beginner
+    q: "For each, pick asyncio, threads or processes: (a) 1,000 calls to an async LLM SDK, (b) resizing 5,000 images in pure Python, (c) 200 downloads with the <code>requests</code> library."
+    hint: "Ask: waiting or computing? Async library or blocking library?"
+    solution: |-
+      # (a) asyncio: I/O-bound with an async library
+      # (b) processes: CPU-bound
+      # (c) threads (or asyncio.to_thread): I/O-bound with a blocking library
+  - title: See the GIL
+    level: Intermediate
+    q: Time a CPU-heavy function run 4 times sequentially, then with 4 threads, then with 4 processes. Explain the results.
+    hint: Use <code>concurrent.futures</code> and <code>time.perf_counter</code>. Remember the <code>__main__</code> guard.
+    solution: |-
+      import time
+      from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
+
+      def work(n=3_000_000):
+          return sum(i * i for i in range(n))
+
+      def timeit(label, fn):
+          t = time.perf_counter(); fn(); print(label, round(time.perf_counter() - t, 2))
+
+      if __name__ == "__main__":
+          timeit("sequential", lambda: [work() for _ in range(4)])
+          timeit("threads", lambda: list(ThreadPoolExecutor(4).map(lambda _: work(), range(4))))
+          timeit("processes", lambda: list(ProcessPoolExecutor(4).map(work, [3_000_000] * 4)))
+      # threads ≈ sequential (GIL), processes ≈ 4x faster on 4+ cores
+  - title: Explain it in an interview
+    level: Advanced
+    q: In 4 to 5 sentences, explain what the GIL is, why it exists, when it matters, and what changed in Python 3.13 and 3.14.
+    hint: Mention reference counting, I/O vs CPU, C extensions releasing the GIL, and the free-threaded build.
+    solution: |-
+      # The GIL is a lock in CPython that lets only one thread run Python bytecode at a time.
+      # It exists because CPython uses reference counting for memory, and the GIL keeps
+      # those counts safe without a lock on every object.
+      # It matters for CPU-bound pure Python code: threads give no speed-up, so use processes.
+      # It matters little for I/O, because threads release the GIL while waiting, and many
+      # C libraries (numpy) release it during heavy work.
+      # Python 3.13 added an optional free-threaded build (PEP 703) without a GIL; 3.14 made
+      # it officially supported, though the default build still has the GIL.

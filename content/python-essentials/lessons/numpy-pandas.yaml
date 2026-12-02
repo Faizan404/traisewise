@@ -1,0 +1,232 @@
+id: numpy-pandas
+title: numpy and pandas basics
+summary: "Work with vectors and tables: dot products, cosine similarity, and quick data analysis."
+minutes: 35
+idea: |-
+  <p>Embeddings are vectors: long lists of numbers. Comparing them is math on arrays. <strong>numpy</strong> does this math fast.</p>
+  <ul>
+  <li><code>np.array([1, 2, 3])</code>: an array of numbers, all the same type, packed tightly in memory.</li>
+  <li><strong>Vectorized operations</strong>: <code>a * 2</code> or <code>a + b</code> work on every element at once, in fast C code, with no Python loop.</li>
+  <li><strong>Dot product</strong>: <code>a @ b</code> multiplies matching elements and adds them up. Bigger means the vectors point in a more similar direction.</li>
+  <li><strong>Cosine similarity</strong>: the dot product divided by both lengths: <code>a @ b / (norm(a) * norm(b))</code>. It goes from -1 (opposite) to 1 (same direction). This is how semantic search scores matches.</li>
+  <li><strong>Broadcasting</strong>: numpy stretches smaller arrays to match bigger ones, so you can compare one query with a whole matrix of documents in one line.</li>
+  </ul>
+  <p><strong>pandas</strong> gives you the <code>DataFrame</code>, a table with named columns. It is great for eval results, logs and datasets: load a CSV, filter rows, group, and summarize.</p>
+analogy: Think of two embedding vectors as two arrows pointing in different directions in space. Cosine similarity asks only "how close are their directions?", not "how long are they?". Two texts about refunds point the same way.
+keyPoints:
+  - If vectors are already normalized (length 1), cosine similarity is just the dot product.
+  - Avoid Python loops over numpy arrays. Use whole-array operations.
+  - Use <code>argsort</code> or <code>argpartition</code> to get the top-k indices.
+viz:
+  - name: Cosine similarity, step by step
+    code: |-
+      import numpy as np
+      a = np.array([1.0, 2.0])     # "refund policy"
+      b = np.array([2.0, 1.0])     # "money back"
+      dot = a @ b
+      norms = np.linalg.norm(a) * np.linalg.norm(b)
+      print(round(dot / norms, 2))
+    steps:
+      - line: [2, 3]
+        say: Two small embedding vectors. Real ones have hundreds or thousands of numbers.
+        do:
+          - [var, a, 40, 50, a]
+          - [box, a0, 100, 50, "1.0", 60, ""]
+          - [box, a1, 166, 50, "2.0", 60, ""]
+          - [var, b, 40, 120, b]
+          - [box, b0, 100, 120, "2.0", 60, ""]
+          - [box, b1, 166, 120, "1.0", 60, ""]
+      - line: 4
+        say: "Dot product: multiply matching positions, then add. 1×2 + 2×1 = 4."
+        do:
+          - [box, m0, 330, 50, 1.0 × 2.0 = 2]
+          - [box, m1, 330, 120, 2.0 × 1.0 = 2]
+          - [link, a0, m0]
+          - [link, a1, m1]
+          - [box, dot, 330, 200, dot = 4.0]
+          - [cls, dot, ok]
+      - line: 5
+        say: "Each vector's length (norm) is √(1² + 2²) = √5 ≈ 2.236. Multiplied together: 5.0."
+        do:
+          - [box, n, 40, 200, "|a| × |b| = 2.236 × 2.236 = 5.0"]
+      - line: 6
+        say: Cosine similarity = 4 / 5 = 0.8. Close to 1, so these texts are similar in meaning.
+        out: "0.8"
+        do:
+          - [box, res, 200, 290, cosine = 4.0 / 5.0 = 0.8]
+          - [cls, res, ok]
+          - [link, dot, res]
+          - [link, n, res]
+  - name: One query vs many documents
+    code: |-
+      docs = np.array([[0.9, 0.1],
+                       [0.1, 0.9],
+                       [0.7, 0.7]])     # 3 docs, normalized-ish
+      q = np.array([1.0, 0.0])
+      scores = docs @ q
+      top = np.argsort(scores)[::-1][:2]
+      print(scores, top)
+    steps:
+      - line: [1, 3]
+        say: "A matrix: one row per document embedding."
+        do:
+          - [frame, D, 30, 30, 240, 190, docs (3 × 2)]
+          - [box, r00, 50, 70, "0.9", 70, ""]
+          - [box, r01, 126, 70, "0.1", 70, ""]
+          - [box, r10, 50, 120, "0.1", 70, ""]
+          - [box, r11, 126, 120, "0.9", 70, ""]
+          - [box, r20, 50, 170, "0.7", 70, ""]
+          - [box, r21, 126, 170, "0.7", 70, ""]
+      - line: 4
+        say: The query vector.
+        do:
+          - [var, q, 320, 50, q]
+          - [box, q0, 370, 50, "1.0", 70, ""]
+          - [box, q1, 446, 50, "0.0", 70, ""]
+      - line: 5
+        say: <code>docs @ q</code> computes all dot products <b>in one call</b>, in C. No Python loop, even for a million rows.
+        do:
+          - [frame, S, 320, 110, 200, 150, scores]
+          - [box, s0, 340, 150, "0.9"]
+          - [box, s1, 340, 190, "0.1"]
+          - [box, s2, 420, 150, "0.7"]
+          - [link, r01, s0]
+          - [link, r11, s1]
+          - [link, r21, s2]
+      - line: 6
+        say: "<code>argsort</code> gives the indices sorted by score. Reverse it and take 2: documents 0 and 2."
+        out: "[0.9 0.1 0.7] [0 2]"
+        do:
+          - [cls, s0 s2, ok]
+          - [cls, s1, dim]
+          - [box, top, 340, 300, "top-2 indices: [0, 2]"]
+          - [cls, top, hl]
+behind:
+  text: |-
+    <p>A Python list of numbers is really a list of <strong>pointers</strong> to separate number objects scattered in memory. Each one carries type info and a reference count. Adding two lists element by element means a Python loop that checks types on every step.</p>
+    <p>A numpy array is <strong>one block of raw numbers</strong> of a single type (for example 32-bit floats), stored next to each other. Operations run in compiled C (often using CPU vector instructions, called SIMD) over the whole block. That is often 50 to 100 times faster, and uses far less memory.</p>
+    <p>numpy also releases the GIL during many heavy operations, so it can use threads well.</p>
+  viz:
+    - name: List vs ndarray in memory
+      code: |-
+        nums = [1.5, 2.5, 3.5]
+        arr = np.array(nums, dtype=np.float32)
+      steps:
+        - line: 1
+          say: A list holds pointers. Each number is a full Python object somewhere else in memory (24 bytes each, plus the pointer).
+          do:
+            - [var, l, 30, 60, nums]
+            - [box, p0, 120, 60, ptr, 52, ""]
+            - [box, p1, 178, 60, ptr, 52, ""]
+            - [box, p2, 236, 60, ptr, 52, ""]
+            - [box, o0, 120, 150, float 1.5]
+            - [box, o1, 260, 190, float 2.5]
+            - [box, o2, 420, 140, float 3.5]
+            - [link, p0, o0]
+            - [link, p1, o1]
+            - [link, p2, o2]
+        - line: 2
+          say: An ndarray stores the raw numbers in one block, 4 bytes each. C code can stream through it at full speed.
+          do:
+            - [var, r, 30, 290, arr]
+            - [frame, B, 120, 260, 320, 80, one contiguous buffer (float32)]
+            - [box, v0, 140, 290, "1.5", 80, ""]
+            - [box, v1, 226, 290, "2.5", 80, ""]
+            - [box, v2, 312, 290, "3.5", 80, ""]
+            - [cls, v0 v1 v2, ok]
+examples:
+  - title: Top-k semantic search in numpy
+    code: |-
+      import numpy as np
+
+      def normalize(m: np.ndarray) -> np.ndarray:
+          return m / np.linalg.norm(m, axis=-1, keepdims=True)
+
+      doc_vecs = normalize(np.random.rand(10_000, 1024).astype(np.float32))   # 10k docs
+      query = normalize(np.random.rand(1024).astype(np.float32))
+
+      scores = doc_vecs @ query                       # cosine similarity (already normalized)
+      k = 5
+      top = np.argpartition(-scores, k)[:k]           # fast unsorted top-k
+      top = top[np.argsort(-scores[top])]             # sort just those k
+      print(top, scores[top].round(3))
+  - title: Analyzing eval results with pandas
+    code: |-
+      import pandas as pd
+
+      df = pd.DataFrame({
+          "model":   ["haiku", "haiku", "sonnet", "sonnet", "sonnet"],
+          "correct": [True, False, True, True, True],
+          "latency": [0.8, 0.9, 2.1, 1.9, 2.4],
+          "cost":    [0.001, 0.001, 0.006, 0.005, 0.007],
+      })
+
+      summary = df.groupby("model").agg(
+          accuracy=("correct", "mean"),
+          p50_latency=("latency", "median"),
+          total_cost=("cost", "sum"),
+      )
+      print(summary.round(3))
+      print(df[df["latency"] > 2])
+    out: |2-
+              accuracy  p50_latency  total_cost
+      model
+      haiku      0.500         0.85       0.002
+      sonnet     1.000         2.10       0.018
+          model  correct  latency   cost
+      2  sonnet     True      2.1  0.006
+      4  sonnet     True      2.4  0.007
+useCases:
+  - title: Semantic search prototypes
+    text: For up to a few hundred thousand chunks, a numpy matrix and a dot product can replace a vector database.
+  - title: Reranking and dedup
+    text: Compute similarity between all retrieved chunks and drop near-duplicates above 0.95.
+  - title: Eval dashboards
+    text: Load eval runs into pandas to compare accuracy, cost and latency across models and prompts.
+pitfalls:
+  - bad: Looping over rows of an array to compute similarities in Python.
+    good: "One matrix product: <code>docs @ query</code>."
+  - bad: Comparing raw dot products of vectors that are not normalized.
+    good: Normalize first, or divide by the norms.
+exercises:
+  - title: Cosine function
+    level: Beginner
+    q: Write <code>cosine(a, b)</code> with numpy, and check that <code>cosine([1, 0], [0, 1])</code> is 0 and <code>cosine([1, 1], [2, 2])</code> is 1.
+    hint: <code>a @ b / (np.linalg.norm(a) * np.linalg.norm(b))</code>.
+    solution: |-
+      import numpy as np
+
+      def cosine(a, b):
+          a, b = np.asarray(a, float), np.asarray(b, float)
+          return float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b)))
+
+      print(round(cosine([1, 0], [0, 1]), 3), round(cosine([1, 1], [2, 2]), 3))
+    out: 0.0 1.0
+  - title: Similarity matrix
+    level: Intermediate
+    q: Given a matrix of 4 normalized embeddings, compute the 4×4 matrix of pairwise cosine similarities in one line, and find the most similar pair (not counting the diagonal).
+    hint: <code>M @ M.T</code>, then set the diagonal to -1 with <code>np.fill_diagonal</code>, then <code>np.unravel_index(argmax)</code>.
+    solution: |-
+      import numpy as np
+
+      M = np.array([[1, 0], [0.9, 0.1], [0, 1], [0.1, 0.9]], dtype=float)
+      M /= np.linalg.norm(M, axis=1, keepdims=True)
+      S = M @ M.T
+      np.fill_diagonal(S, -1)
+      print(np.unravel_index(S.argmax(), S.shape))
+    out: (0, 1)
+  - title: Find near-duplicates
+    level: Advanced
+    q: Given embeddings for N chunks, return the list of indices to keep so that no two kept chunks have similarity above 0.95. Keep the first one seen.
+    hint: Compute the similarity matrix once. Walk the chunks in order and skip any that is too similar to one already kept.
+    solution: |-
+      import numpy as np
+
+      def dedupe(emb: np.ndarray, threshold: float = 0.95) -> list[int]:
+          emb = emb / np.linalg.norm(emb, axis=1, keepdims=True)
+          sims = emb @ emb.T
+          keep: list[int] = []
+          for i in range(len(emb)):
+              if all(sims[i, j] <= threshold for j in keep):
+                  keep.append(i)
+          return keep
